@@ -1,289 +1,172 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import MovieCard from "../../components/MovieCard";
 import { getCurrentUser } from "../../lib/auth";
 
 export default function WatchlistPage() {
+  const router = useRouter();
 
-    const router = useRouter();
+  const [movies, setMovies] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-    const [movies, setMovies] = useState([]);
-    const [loading, setLoading] = useState(true);
+  async function loadWatchlist() {
+    try {
+      const res = await fetch("/api/watchlist");
+      const data = await res.json();
 
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to load watchlist");
+      }
 
+      if (Array.isArray(data)) {
+        const formattedMovies = data
+          .map((item) => {
+            const movie = item.movies || item;
 
-    async function loadWatchlist() {
+            return {
+              ...movie,
+              id: movie.id ?? item.movie_id,
+            };
+          })
+          .filter((movie) => movie.id != null);
 
-        const res = await fetch("/api/watchlist");
-
-        const data = await res.json();
-
-
-        if (Array.isArray(data)) {
-            setMovies(data);
-        }
-
-
-        setLoading(false);
+        setMovies(formattedMovies);
+      } else {
+        setMovies([]);
+      }
+    } catch (error) {
+      console.error("Watchlist loading error:", error);
+      setError("Unable to load your watchlist.");
+    } finally {
+      setLoading(false);
     }
+  }
 
+  async function removeMovie(movieId) {
+    try {
+      const res = await fetch("/api/watchlist", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          movie_id: movieId,
+        }),
+      });
 
+      const data = await res.json();
 
+      if (!res.ok) {
+        console.error(data?.error);
+        return;
+      }
 
-    async function removeMovie(movieId) {
-
-        const res = await fetch("/api/watchlist", {
-            method: "DELETE",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                movie_id: movieId
-            })
-        });
-
-
-        const data = await res.json();
-
-
-        if (!res.ok) {
-            console.error(data.error);
-            return;
-        }
-
-
-        setMovies(
-            movies.filter(
-                (item) => item.movie_id !== movieId
-            )
-        );
+      setMovies((current) =>
+        current.filter(
+          (movie) => Number(movie.id) !== Number(movieId)
+        )
+      );
+    } catch (error) {
+      console.error("Remove watchlist error:", error);
     }
+  }
 
+  useEffect(() => {
+    async function checkUser() {
+      const user = await getCurrentUser();
 
+      if (!user) {
+        router.push("/login");
+        return;
+      }
 
-
-
-   useEffect(() => {
-
-    async function checkUser(){
-
-        const user = await getCurrentUser();
-
-
-        if(!user){
-
-            router.push("/login");
-            return;
-
-        }
-
-
-        loadWatchlist();
-
+      await loadWatchlist();
     }
-
 
     checkUser();
+  }, []);
 
-
-}, []);
-
-
-
-
-
-    if (loading) {
-
-        return (
-            <div className="p-10 text-[#F5F5F5]">
-                Loading watchlist...
-            </div>
-        );
-
-    }
-
-
-
-
-
+  if (loading) {
     return (
-
-        <main className="min-h-screen bg-[#101012] px-8 py-10">
-
-
-            <h1 className="mb-8 text-3xl font-bold text-[#F5F5F5]">
-                My Watch Later
-            </h1>
-
-
-
-
-            {movies.length === 0 ? (
-
-                <div className="text-[#85858C]">
-                    Your watchlist is empty.
-                </div>
-
-
-            ) : (
-
-
-                <div className="grid gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-
-
-                    {movies.map((item) => {
-
-                        const movie = item.movies;
-
-
-                        return (
-
-                            <div
-                                key={item.movie_id}
-                                className="
-                                overflow-hidden
-                                rounded-xl
-                                border
-                                border-[#252529]
-                                bg-[#151518]
-                                transition
-                                hover:-translate-y-1
-                                hover:border-[#FF3B78]
-                                "
-                            >
-
-
-                                {/* Poster */}
-
-                                <div className="h-72 bg-[#252529]">
-
-
-                                    {movie?.poster ? (
-
-                                        <img
-                                            src={movie.poster}
-                                            alt={movie.title}
-                                            className="h-full w-full object-cover"
-                                        />
-
-                                    ) : (
-
-                                        <div className="flex h-full items-center justify-center text-[#85858C]">
-                                            No Poster
-                                        </div>
-
-                                    )}
-
-
-                                </div>
-
-
-
-
-
-                                <div className="p-4">
-
-
-                                    <h2 className="text-xl font-semibold text-[#F5F5F5]">
-                                        {movie?.title}
-                                    </h2>
-
-
-
-                                    <p className="mt-1 text-sm text-[#85858C]">
-                                        {movie?.year} • {movie?.duration}
-                                    </p>
-
-
-
-
-                                    <p className="mt-2 text-sm text-[#F5F5F5]">
-                                        ⭐ {movie?.rating}
-                                    </p>
-
-
-
-
-
-                                    <div className="mt-3 flex flex-wrap gap-2">
-
-
-                                        {movie?.genre?.map((genre) => (
-
-                                            <span
-                                                key={genre}
-                                                className="
-                                                rounded-full
-                                                bg-[#252529]
-                                                px-3
-                                                py-1
-                                                text-xs
-                                                text-[#85858C]
-                                                "
-                                            >
-                                                {genre}
-                                            </span>
-
-                                        ))}
-
-
-                                    </div>
-
-
-
-
-
-                                    <p className="mt-3 text-sm text-[#85858C]">
-                                        Watch on: {movie?.platform}
-                                    </p>
-
-
-
-
-
-                                    <div className="mt-5 flex gap-4">
-
-
-                                        <Link
-                                            href={`/movies/${item.movie_id}`}
-                                            className="text-[#FF3B78]"
-                                        >
-                                            View
-                                        </Link>
-
-
-
-                                        <button
-                                            onClick={() => removeMovie(item.movie_id)}
-                                            className="text-red-400"
-                                        >
-                                            Remove
-                                        </button>
-
-
-                                    </div>
-
-
-                                </div>
-
-
-                            </div>
-
-                        );
-
-                    })}
-
-
-                </div>
-
-
-            )}
-
-
-        </main>
-
+      <main className="min-h-screen bg-[#101012] px-8 py-10 text-[#F5F5F5]">
+        <div className="mx-auto max-w-6xl">
+          <h1 className="mb-8 text-3xl font-bold">
+            My Watch Later
+          </h1>
+
+          <p className="text-[#85858C]">
+            Loading your watchlist...
+          </p>
+        </div>
+      </main>
     );
+  }
 
+  if (error) {
+    return (
+      <main className="min-h-screen bg-[#101012] px-8 py-10 text-[#F5F5F5]">
+        <div className="mx-auto max-w-6xl">
+          <h1 className="mb-8 text-3xl font-bold">
+            My Watch Later
+          </h1>
+
+          <p className="text-[#85858C]">
+            {error}
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-screen bg-[#101012] px-8 py-10 text-[#F5F5F5]">
+      <div className="mx-auto max-w-6xl">
+        <div className="mb-8">
+          <p className="text-xs uppercase tracking-[0.25em] text-[#FF3B78]">
+            Your library
+          </p>
+
+          <h1 className="mt-2 text-3xl font-black">
+            My Watch Later
+          </h1>
+
+          <p className="mt-2 text-sm text-[#85858C]">
+            {movies.length}{" "}
+            {movies.length === 1 ? "title" : "titles"} saved
+          </p>
+        </div>
+
+        {movies.length === 0 ? (
+          <div className="rounded-xl border border-[#252529] bg-[#151518] px-6 py-12 text-center">
+            <p className="text-lg font-semibold">
+              Your watchlist is empty.
+            </p>
+
+            <p className="mt-2 text-sm text-[#85858C]">
+              Add movies and shows to Watch Later and they will appear here.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {movies.map((movie) => (
+              <div key={movie.id}>
+                <MovieCard movie={movie} />
+
+                <button
+                  type="button"
+                  onClick={() => removeMovie(movie.id)}
+                  className="mt-3 w-full rounded-md border border-[#252529] px-3 py-2 text-xs font-semibold text-[#85858C] transition hover:border-red-400 hover:text-red-400"
+                >
+                  Remove from Watch Later
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </main>
+  );
 }

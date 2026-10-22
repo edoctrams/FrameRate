@@ -27,22 +27,32 @@ export async function createCollection({
     .single();
 
   if (collectionError) {
-    return { data: null, error: collectionError };
+    return {
+      data: null,
+      error: collectionError,
+    };
   }
 
   const { error: movieError } = await supabase
     .from("collection_movies")
     .insert({
       collection_id: collection.id,
-      movie_id: Number(movieId),
+      tmdb_id: Number(movieId),
     });
 
   if (movieError) {
-    return { data: null, error: movieError };
+    return {
+      data: null,
+      error: movieError,
+    };
   }
 
-  return { data: collection, error: null };
+  return {
+    data: collection,
+    error: null,
+  };
 }
+
 export async function getCollections() {
   const {
     data: { user },
@@ -65,18 +75,30 @@ export async function getCollections() {
 
   return data;
 }
+
 export async function addMovieToCollection(collectionId, movieId) {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("collection_movies")
     .insert({
       collection_id: Number(collectionId),
-      movie_id: Number(movieId),
-    });
+      tmdb_id: Number(movieId),
+    })
+    .select();
 
   if (error) {
-    console.error("Error adding movie to collection:", error);
-    return { error };
+    return {
+      data: null,
+      error: {
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+        code: error.code,
+      },
+    };
   }
 
-  return { error: null };
+  return {
+    data,
+    error: null,
+  };
 }

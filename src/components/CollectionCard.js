@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { getMovieById } from "../data/movies";
 
 const gradients = [
   "linear-gradient(160deg, rgba(255,59,120,0.35), rgba(90,20,50,0.55) 45%, rgba(8,8,8,0.95))",
@@ -9,20 +8,18 @@ const gradients = [
   "linear-gradient(160deg, rgba(160,40,60,0.35), rgba(60,12,25,0.55) 45%, rgba(8,8,8,0.95))",
 ];
 
-/* Collections store movie ids in localStorage; older records may already hold
-   movie objects. Normalise both so every preview tile has a stable key. */
-function resolveMovie(entry) {
-  if (entry && typeof entry === "object") return entry;
-  return getMovieById(entry);
-}
-
 function initialsFor(title, fallback) {
   if (!title) return fallback;
-  return title.replace(/[^a-zA-Z0-9 ]/g, "").trim().slice(0, 2).toUpperCase();
+
+  return title
+    .replace(/[^a-zA-Z0-9 ]/g, "")
+    .trim()
+    .slice(0, 2)
+    .toUpperCase();
 }
 
 export default function CollectionCard({ collection, onLike }) {
-  const resolvedMovies = (collection.movies ?? []).map(resolveMovie).filter(Boolean);
+  const resolvedMovies = collection.movies || [];
   const movieCount = resolvedMovies.length;
   const previewMovies = resolvedMovies.slice(0, 5);
 
@@ -33,6 +30,7 @@ export default function CollectionCard({ collection, onLike }) {
           <h2 className="truncate text-xl font-black tracking-tight text-[#F5F5F5]">
             {collection.name}
           </h2>
+
           <p className="mt-2 text-xs uppercase tracking-[0.16em] text-[#55555C]">
             {collection.creator ?? "Frame Rate"}
           </p>
@@ -57,14 +55,24 @@ export default function CollectionCard({ collection, onLike }) {
         {previewMovies.length > 0 ? (
           previewMovies.map((movie, index) => (
             <div
-              key={`preview-${movie.id ?? movie.title ?? "movie"}-${index}`}
+              key={`preview-${movie.id ?? movie.tmdb_id ?? movie.title ?? "movie"}-${index}`}
               title={movie.title}
               className="relative h-20 w-14 shrink-0 overflow-hidden rounded-md border border-[#252529]"
-              style={{ background: gradients[index % gradients.length] }}
+              style={{
+                background: gradients[index % gradients.length],
+              }}
             >
-              <span className="absolute inset-0 flex items-center justify-center text-[10px] font-black text-[#F5F5F5]/70">
-                {initialsFor(movie.title, "F")}
-              </span>
+              {movie.poster ? (
+                <img
+                  src={movie.poster}
+                  alt={movie.title}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span className="absolute inset-0 flex items-center justify-center text-[10px] font-black text-[#F5F5F5]/70">
+                  {initialsFor(movie.title, "F")}
+                </span>
+              )}
             </div>
           ))
         ) : (
@@ -74,8 +82,10 @@ export default function CollectionCard({ collection, onLike }) {
 
       <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#252529] pt-4">
         <span className="text-xs uppercase tracking-[0.16em] text-[#55555C]">
-          {movieCount} {movieCount === 1 ? "film" : "films"} · {collection.likes ?? 0} likes
+          {movieCount} {movieCount === 1 ? "film" : "films"} ·{" "}
+          {collection.likes ?? 0} likes
         </span>
+
         {movieCount > 0 ? (
           <Link
             href={`/collections/${collection.id}`}
@@ -88,4 +98,3 @@ export default function CollectionCard({ collection, onLike }) {
     </div>
   );
 }
-
