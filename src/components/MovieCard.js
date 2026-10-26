@@ -1,14 +1,24 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { tmdbPoster } from "../lib/tmdbImage";
 
 export default function MovieCard({ movie }) {
-  const poster =
+  const [imgError, setImgError] = useState(false);
+
+  if (!movie) {
+    return null;
+  }
+
+  const rawPoster =
     movie.poster ||
     movie.poster_path ||
     movie.image ||
     movie.posterUrl ||
     null;
+
+  const poster = tmdbPoster(rawPoster);
 
   const title =
     movie.title ||
@@ -38,11 +48,17 @@ export default function MovieCard({ movie }) {
       : "movie";
 
   function handleClick() {
-    sessionStorage.setItem(
-      `movie-${movie.id}`,
-      JSON.stringify(movie)
-    );
+    try {
+      sessionStorage.setItem(
+        `movie-${movie.id}`,
+        JSON.stringify(movie)
+      );
+    } catch {
+      // Ignore sessionStorage issues
+    }
   }
+
+  const showFallback = !poster || imgError;
 
   return (
     <Link
@@ -51,59 +67,66 @@ export default function MovieCard({ movie }) {
       className="group block"
     >
       <article>
-        <div className="relative aspect-[2/3] overflow-hidden rounded-lg border border-[#252529] bg-[#151518]">
-          {poster ? (
+        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg border border-[#252529] bg-[#151518]">
+          {poster && !imgError && (
             <img
               src={poster}
               alt={title}
               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
               loading="lazy"
-              onError={(event) => {
-                event.currentTarget.style.display = "none";
+              onError={() => {
+                setImgError(true);
               }}
             />
-          ) : null}
+          )}
 
-          {!poster && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-[#24143F] to-[#101012]">
-              <div className="flex h-8 w-8 items-center justify-center rounded-md border border-[#252529] bg-[#101012] text-sm font-black">
-                F
+          {showFallback && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-[#1c1c22] via-[#141418] to-[#0c0c0e] p-3 text-center">
+              <div className="relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg border border-[#2e2e34] bg-[#101012] text-sm font-black text-[#F5F5F5] shadow-lg">
+                <span className="absolute bottom-0 left-0 right-0 h-1 bg-[#FF3B78]" />
+                <span className="relative">F</span>
               </div>
 
-              <span className="mt-2 text-[7px] font-bold tracking-[0.35em] text-[#85858C]">
-                FRAME RATE
+              <p className="mt-2.5 line-clamp-2 text-xs font-bold leading-tight text-[#D5D5DC]">
+                {title}
+              </p>
+
+              <span className="mt-1 text-[9px] uppercase tracking-[0.2em] text-[#85858C]">
+                {year} · {type}
               </span>
             </div>
           )}
 
-          <div className="absolute right-2 top-2 rounded bg-[#101012]/90 px-2 py-1 text-[10px] font-bold text-[#FF3B78]">
+          <div className="absolute right-2 top-2 z-10 rounded bg-[#101012]/90 px-1.5 py-0.5 text-[10px] font-bold text-[#FF3B78] backdrop-blur-sm">
             ★ {rating}
           </div>
 
-          <div className="absolute bottom-2 left-2 rounded bg-[#FF3B78] px-2 py-1 text-[9px] font-black uppercase tracking-wider text-white">
-            {rating >= 8
-              ? "Perfect"
-              : rating >= 7
-                ? "Watchable"
-                : rating >= 6
-                  ? "Mixed"
-                  : "Skip"}
-          </div>
+          {rating > 0 && (
+            <div className="absolute bottom-2 left-2 z-10 rounded bg-[#FF3B78] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white shadow-md">
+              {rating >= 8
+                ? "Perfect"
+                : rating >= 7
+                  ? "Watchable"
+                  : rating >= 6
+                    ? "Mixed"
+                    : "Skip"}
+            </div>
+          )}
         </div>
 
-        <div className="mt-3">
-          <h3 className="line-clamp-2 text-sm font-bold text-[#F5F5F5] transition group-hover:text-[#FF3B78]">
+        <div className="mt-2 sm:mt-2.5">
+          <h3 className="line-clamp-2 text-sm sm:text-[15px] font-semibold leading-snug text-[#F5F5F5] transition duration-200 group-hover:text-[#FF3B78]">
             {title}
           </h3>
 
-          <div className="mt-1 flex items-center gap-2 text-[10px] text-[#85858C]">
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#85858C]">
             <span>{year}</span>
             <span>•</span>
             <span>{type}</span>
           </div>
 
-          <div className="mt-1 text-xs text-[#FF3B78]">
-            ★ {rating} <span className="text-[#85858C]">/10</span>
+          <div className="mt-1 text-xs font-semibold text-[#FF3B78]">
+            ★ {rating} <span className="text-[10px] font-normal text-[#85858C]">/10</span>
           </div>
         </div>
       </article>

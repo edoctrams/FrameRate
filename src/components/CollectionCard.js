@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { tmdbPoster } from "../lib/tmdbImage";
 
 const gradients = [
   "linear-gradient(160deg, rgba(255,59,120,0.35), rgba(90,20,50,0.55) 45%, rgba(8,8,8,0.95))",
@@ -62,11 +63,15 @@ export default function CollectionCard({ collection, onLike }) {
                 background: gradients[index % gradients.length],
               }}
             >
-              {movie.poster ? (
+              {tmdbPoster(movie.poster) ? (
                 <img
-                  src={movie.poster}
-                  alt={movie.title}
+                  src={tmdbPoster(movie.poster)}
+                  alt={movie.title || "Movie preview"}
                   className="h-full w-full object-cover"
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
                 />
               ) : (
                 <span className="absolute inset-0 flex items-center justify-center text-[10px] font-black text-[#F5F5F5]/70">

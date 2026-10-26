@@ -1,9 +1,13 @@
-const TMDB_IMAGE_BASE_URL =
-  "https://image.tmdb.org/t/p/w500";
+import { tmdbBackdrop, tmdbPoster } from "./tmdbImage.js";
 
 export function adaptTMDBMovie(movie) {
+  if (!movie) {
+    return null;
+  }
+
   const isTV =
     movie.media_type === "tv" ||
+    movie.type === "TV" ||
     Boolean(movie.first_air_date);
 
   const title =
@@ -16,35 +20,43 @@ export function adaptTMDBMovie(movie) {
     movie.first_air_date ||
     "";
 
+  const rawPoster = movie.poster || movie.poster_path || null;
+  const rawBackdrop = movie.backdrop || movie.backdrop_path || null;
+
   return {
     id: movie.id,
     title,
-    year: date ? date.split("-")[0] : "N/A",
+    year: date ? date.split("-")[0] : movie.year || "N/A",
     rating:
       typeof movie.vote_average === "number"
         ? Number(movie.vote_average.toFixed(1))
-        : 0,
+        : typeof movie.rating === "number"
+          ? movie.rating
+          : 0,
     genre: Array.isArray(movie.genre_ids)
       ? movie.genre_ids
-      : [],
+      : Array.isArray(movie.genres)
+        ? movie.genres.map((g) => (typeof g === "string" ? g : g.name || g.id))
+        : Array.isArray(movie.genre)
+          ? movie.genre
+          : [],
     duration: movie.runtime
       ? `${movie.runtime} min`
-      : "N/A",
-    platform: "TMDB",
+      : movie.duration || "N/A",
+    platform: movie.platform || "TMDB",
     type: isTV ? "TV" : "Movie",
+    media_type: isTV ? "tv" : "movie",
     description:
       movie.overview ||
+      movie.description ||
       "No description available.",
-    poster: movie.poster_path
-      ? `${TMDB_IMAGE_BASE_URL}${movie.poster_path}`
-      : null,
-    backdrop: movie.backdrop_path
-      ? `https://image.tmdb.org/t/p/w1280${movie.backdrop_path}`
-      : null,
-    voteCount: movie.vote_count || 0,
+    poster: tmdbPoster(rawPoster),
+    backdrop: tmdbBackdrop(rawBackdrop, "w1280"),
+    voteCount: movie.vote_count || movie.voteCount || 0,
     originalTitle:
       movie.original_title ||
       movie.original_name ||
+      movie.originalTitle ||
       title,
     popularity:
       typeof movie.popularity === "number"

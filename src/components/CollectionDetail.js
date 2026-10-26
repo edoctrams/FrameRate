@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import MovieCard from "./MovieCard";
 import EmptyState from "./EmptyState";
 import { safeGetItem, safeSetItem } from "../lib/storage";
+import { tmdbPoster } from "../lib/tmdbImage";
 
 export default function CollectionDetail({ id }) {
   const [collection, setCollection] = useState(null);
@@ -173,11 +174,15 @@ export default function CollectionDetail({ id }) {
                 href={`/movies/${movie.id}`}
                 className="relative h-24 w-16 shrink-0 overflow-hidden rounded-lg border border-[#252529] transition hover:border-[#FF3B78]"
               >
-                {movie.poster ? (
+                {tmdbPoster(movie.poster) ? (
                   <img
-                    src={movie.poster}
-                    alt={movie.title}
+                    src={tmdbPoster(movie.poster)}
+                    alt={movie.title || "Movie preview"}
                     className="h-full w-full object-cover"
+                    loading="lazy"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
                   />
                 ) : (
                   <span

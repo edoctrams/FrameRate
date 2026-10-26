@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Navbar from "../../components/navbar";
 import MovieCard from "../../components/MovieCard";
-import { getCurrentUser } from "../../lib/auth";
+import { supabase } from "../../lib/supabase";
 
 export default function WatchlistPage() {
   const router = useRouter();
@@ -17,6 +18,10 @@ export default function WatchlistPage() {
       const res = await fetch("/api/watchlist");
       const data = await res.json();
 
+      if (res.status === 401) {
+        router.replace("/login?next=%2Fwatchlist");
+        return;
+      }
       if (!res.ok) {
         throw new Error(data?.error || "Failed to load watchlist");
       }
@@ -28,7 +33,7 @@ export default function WatchlistPage() {
 
             return {
               ...movie,
-              id: movie.id ?? item.movie_id,
+              id: item.movie_id ?? movie.movie_id ?? movie.id,
             };
           })
           .filter((movie) => movie.id != null);
@@ -75,31 +80,41 @@ export default function WatchlistPage() {
   }
 
   useEffect(() => {
-    async function checkUser() {
-      const user = await getCurrentUser();
-
-      if (!user) {
-        router.push("/login");
-        return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session?.user) {
+        setMovies([]);
+        router.replace("/login?next=%2Fwatchlist");
+      } else {
+        setError("");
+        setLoading(true);
+        loadWatchlist();
       }
-
-      await loadWatchlist();
-    }
-
-    checkUser();
+    });
+    return () => subscription.unsubscribe();
   }, []);
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-[#101012] px-8 py-10 text-[#F5F5F5]">
-        <div className="mx-auto max-w-6xl">
-          <h1 className="mb-8 text-3xl font-bold">
-            My Watch Later
-          </h1>
-
-          <p className="text-[#85858C]">
-            Loading your watchlist...
-          </p>
+      <main className="fr-page">
+        <Navbar />
+        <div className="fr-shell">
+          <div className="mb-8">
+            <span className="fr-label">Your library</span>
+            <h1 className="mt-4 text-4xl font-black tracking-tight text-[#F5F5F5] sm:text-5xl">
+              My Watch Later<span className="text-[#FF3B78]">.</span>
+            </h1>
+            <p className="mt-3 text-sm text-[#85858C]">
+              Loading your watchlist...
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div
+                key={i}
+                className="aspect-[2/3] animate-pulse rounded-lg border border-[#252529] bg-[#151518]"
+              />
+            ))}
+          </div>
         </div>
       </main>
     );
@@ -107,60 +122,65 @@ export default function WatchlistPage() {
 
   if (error) {
     return (
-      <main className="min-h-screen bg-[#101012] px-8 py-10 text-[#F5F5F5]">
-        <div className="mx-auto max-w-6xl">
-          <h1 className="mb-8 text-3xl font-bold">
-            My Watch Later
-          </h1>
-
-          <p className="text-[#85858C]">
-            {error}
-          </p>
+      <main className="fr-page">
+        <Navbar />
+        <div className="fr-shell">
+          <div className="mb-8">
+            <span className="fr-label">Your library</span>
+            <h1 className="mt-4 text-4xl font-black tracking-tight text-[#F5F5F5] sm:text-5xl">
+              My Watch Later<span className="text-[#FF3B78]">.</span>
+            </h1>
+            <div className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-400">
+              {error}
+            </div>
+          </div>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-[#101012] px-8 py-10 text-[#F5F5F5]">
-      <div className="mx-auto max-w-6xl">
-        <div className="mb-8">
-          <p className="text-xs uppercase tracking-[0.25em] text-[#FF3B78]">
-            Your library
-          </p>
+    <main className="fr-page">
+      <Navbar />
 
-          <h1 className="mt-2 text-3xl font-black">
-            My Watch Later
+      <div className="fr-shell">
+        <section className="mb-10 px-2 sm:px-0">
+          <span className="fr-label">Your library</span>
+
+          <h1 className="mt-4 text-4xl font-black tracking-tight text-[#F5F5F5] sm:text-5xl">
+            My Watch Later<span className="text-[#FF3B78]">.</span>
           </h1>
 
-          <p className="mt-2 text-sm text-[#85858C]">
+          <p className="mt-3 text-sm text-[#85858C]">
             {movies.length}{" "}
-            {movies.length === 1 ? "title" : "titles"} saved
+            {movies.length === 1 ? "title" : "titles"} saved for later
           </p>
-        </div>
+        </section>
 
         {movies.length === 0 ? (
-          <div className="rounded-xl border border-[#252529] bg-[#151518] px-6 py-12 text-center">
-            <p className="text-lg font-semibold">
+          <div className="rounded-2xl border border-[#252529] bg-[#151518] px-6 py-16 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#252529] bg-[#101012] text-lg font-black text-[#FF3B78]">
+              W
+            </div>
+            <p className="mt-4 text-lg font-semibold text-[#F5F5F5]">
               Your watchlist is empty.
             </p>
-
             <p className="mt-2 text-sm text-[#85858C]">
-              Add movies and shows to Watch Later and they will appear here.
+              Add movies and shows to Watch Later from any title card or detail page and they will appear here.
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {movies.map((movie) => (
-              <div key={movie.id}>
+              <div key={movie.id} className="flex flex-col">
                 <MovieCard movie={movie} />
 
                 <button
                   type="button"
                   onClick={() => removeMovie(movie.id)}
-                  className="mt-3 w-full rounded-md border border-[#252529] px-3 py-2 text-xs font-semibold text-[#85858C] transition hover:border-red-400 hover:text-red-400"
+                  className="mt-3 w-full rounded-md border border-[#252529] bg-[#101012] px-3 py-2 text-xs font-semibold text-[#85858C] transition hover:border-red-500/60 hover:text-red-400"
                 >
-                  Remove from Watch Later
+                  Remove
                 </button>
               </div>
             ))}
@@ -170,3 +190,4 @@ export default function WatchlistPage() {
     </main>
   );
 }
+

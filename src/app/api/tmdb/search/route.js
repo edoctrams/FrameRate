@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { tmdbFetch } from "../../../../lib/tmdb";
 import { adaptTMDBMovie } from "../../../../lib/tmdbAdapter";
 
+export const dynamic = "force-dynamic";
+
 async function fetchWithRetry(endpoint, attempts = 3) {
   let lastError;
 
@@ -25,61 +27,79 @@ async function fetchWithRetry(endpoint, attempts = 3) {
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    const query = searchParams.get("query")?.trim();
+    const query = searchParams.get("query")?.trim() || "";
+    const type = searchParams.get("type") || "all"; // all, movie, tv
+    const genreId = searchParams.get("genre"); // e.g. "28"
+    const year = searchParams.get("year")?.trim(); // e.g. "2024"
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
 
     if (!query) {
       return NextResponse.json([]);
     }
 
     const encodedQuery = encodeURIComponent(query);
+    const yearMovieParam = year ? `&primary_release_year=${encodeURIComponent(year)}` : "";
+    const yearTvParam = year ? `&first_air_date_year=${encodeURIComponent(year)}` : "";
 
-    const movieEndpoint =
-      `/search/movie?query=${encodedQuery}&include_adult=false`;
+    const movieEndpoint = `/search/movie?query=${encodedQuery}&include_adult=false&page=${page}${yearMovieParam}`;
+    const tvEndpoint = `/search/tv?query=${encodedQuery}&include_adult=false&page=${page}${yearTvParam}`;
 
-    const tvEndpoint =
-      `/search/tv?query=${encodedQuery}&include_adult=false`;
+    let movieResults = [];
+    let tvResults = [];
 
-    const [movieResult, tvResult] = await Promise.allSettled([
-      fetchWithRetry(movieEndpoint),
-      fetchWithRetry(tvEndpoint),
-    ]);
-
-    const movieResults =
-      movieResult.status === "fulfilled"
-        ? (movieResult.value.results || []).map((movie) =>
-            adaptTMDBMovie({
-              ...movie,
-              media_type: "movie",
-            })
-          )
-        : [];
-
-    const tvResults =
-      tvResult.status === "fulfilled"
-        ? (tvResult.value.results || []).map((show) =>
-            adaptTMDBMovie({
-              ...show,
-              media_type: "tv",
-            })
-          )
-        : [];
-
-    const results = [...movieResults, ...tvResults]
-      .sort((a, b) => b.popularity - a.popularity)
-      .slice(0, 20);
-
-    if (results.length > 0) {
-      return NextResponse.json(results);
+    if (type === "all" || type === "movie") {
+      try {
+        const movieData = await fetchWithRetry(movieEndpoint);
+        movieResults = (movieData?.results || []).map((movie) =>
+          adaptTMDBMovie({
+            ...movie,
+            media_type: "movie",
+          })
+        );
+      } catch (err) {
+        console.warn("Movie search failed:", err.message);
+      }
     }
 
-    if (
-      movieResult.status === "rejected" &&
-      tvResult.status === "rejected"
-    ) {
-      throw movieResult.reason;
+    if (type === "all" || type === "tv") {
+      try {
+        const tvData = await fetchWithRetry(tvEndpoint);
+        tvResults = (tvData?.results || []).map((show) =>
+          adaptTMDBMovie({
+            ...show,
+            media_type: "tv",
+          })
+        );
+      } catch (err) {
+        console.warn("TV search failed:", err.message);
+      }
     }
 
-    return NextResponse.json([]);
+    let results = [...movieResults, ...tvResults]
+      .filter((item) => item && (item.title || item.name))
+      .sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+
+    // Optional genre filter
+    if (genreId && genreId !== "all") {
+      const targetGenreNum = parseInt(genreId, 10);
+      results = results.filter((item) => {
+        if (!item.genre || !Array.isArray(item.genre)) return false;
+        return item.genre.some(
+          (g) => Number(g) === targetGenreNum || String(g).toLowerCase() === String(genreId).toLowerCase()
+        );
+      });
+    }
+
+    // Optional year filter fallback (in case API year matching was fuzzy)
+    if (year) {
+      results = results.filter((item) => String(item.year) === String(year));
+    }
+
+    return NextResponse.json(results, {
+      headers: {
+        "Cache-Control": "public, s-maxage=120, stale-while-revalidate=300",
+      },
+    });
   } catch (error) {
     console.error("TMDB SEARCH ERROR:", error);
 
