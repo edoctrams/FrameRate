@@ -1,118 +1,136 @@
 import { supabase } from "./supabase";
 
-export async function addToWatchlist(movieId) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
-  if (!user) {
-    return {
-      error: new Error("You must be signed in."),
-    };
-  }
+// ADD MOVIE
+export async function addToWatchlist(movie){
 
-  const movie = Number(movieId);
+    try {
 
-  // Check if movie is already in Watch Later
-  const { data: existingMovie, error: checkError } = await supabase
-    .from("watchlist")
-    .select("user_id, movie_id")
-    .eq("user_id", user.id)
-    .eq("movie_id", movie)
-    .maybeSingle();
+        const res = await fetch("/api/watchlist", {
+            method:"POST",
+            headers:{
+                "Content-Type":"application/json"
+            },
+            body:JSON.stringify({
+                movie_id: movie.id,
+                title: movie.title,
+                poster: movie.poster,
+                year: movie.year,
+                rating: movie.rating,
+                genre: movie.genre,
+                duration: movie.duration,
+                platform: movie.platform,
+                description: movie.description
+            })
+        });
 
-  if (checkError) {
-    console.error("Error checking watchlist:", checkError);
 
-    return {
-      error: checkError,
-    };
-  }
+        const data = await res.json();
 
-  // Movie is already in Watch Later
-  if (existingMovie) {
-    return {
-      error: new Error("Movie is already in Watch Later."),
-    };
-  }
 
-  // Add movie to Watch Later
-  const { error } = await supabase
-    .from("watchlist")
-    .insert({
-      user_id: user.id,
-      movie_id: movie,
-    });
+        if(!res.ok){
+            return {
+                data:null,
+                error:data.error
+            };
+        }
 
-  if (error) {
-    console.error("Error adding movie to Watch Later:", error);
 
-    return {
-      error,
-    };
-  }
+        return {
+            data,
+            error:null
+        };
 
-  return {
-    error: null,
-  };
+
+    } catch(error){
+
+        return {
+            data:null,
+            error:error.message
+        };
+
+    }
+
 }
 
 
-export async function removeFromWatchlist(movieId) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
-  if (!user) {
-    return {
-      error: new Error("You must be signed in."),
-    };
-  }
 
-  const movie = Number(movieId);
 
-  const { error } = await supabase
-    .from("watchlist")
-    .delete()
-    .eq("user_id", user.id)
-    .eq("movie_id", movie);
+// REMOVE MOVIE
+export async function removeFromWatchlist(movieId){
 
-  if (error) {
-    console.error("Error removing movie from Watch Later:", error);
+    try{
 
-    return {
-      error,
-    };
-  }
+        const res = await fetch("/api/watchlist",{
+            method:"DELETE",
+            headers:{
+                "Content-Type":"application/json"
+            },
+            body:JSON.stringify({
+                movie_id:movieId
+            })
+        });
 
-  return {
-    error: null,
-  };
+
+        const data = await res.json();
+
+
+        if(!res.ok){
+            return {
+                data:null,
+                error:data.error
+            };
+        }
+
+
+        return {
+            data,
+            error:null
+        };
+
+
+    }catch(error){
+
+        return {
+            data:null,
+            error:error.message
+        };
+
+    }
+
 }
 
 
-export async function isInWatchlist(movieId) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
-  if (!user) {
-    return false;
-  }
 
-  const movie = Number(movieId);
 
-  const { data, error } = await supabase
-    .from("watchlist")
-    .select("movie_id")
-    .eq("user_id", user.id)
-    .eq("movie_id", movie)
-    .maybeSingle();
+// CHECK IF MOVIE EXISTS
+export async function isInWatchlist(movieId){
 
-  if (error) {
-    console.error("Error checking watchlist:", error);
-    return false;
-  }
+    try {
 
-  return Boolean(data);
+        const res = await fetch("/api/watchlist");
+
+        const data = await res.json();
+
+        if(!Array.isArray(data)){
+            return false;
+        }
+
+
+        return data.some(
+            item => Number(item.movie_id) === Number(movieId)
+        );
+
+
+    } catch(error){
+
+        console.error(
+            "Watchlist check error:",
+            error
+        );
+
+        return false;
+    }
 }

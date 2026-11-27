@@ -14,41 +14,53 @@ const thumbGradients = [
   "linear-gradient(160deg, rgba(200,90,40,0.42), rgba(70,25,10,0.45) 55%, rgba(8,8,8,0.95))",
 ];
 
-export default function MostInterested({ limit = 5, activeTab = null }) {
-  const [rows, setRows] = useState(() => getSeedMostInterested(limit));
+export default function MostInterested({
+  limit = 5,
+  activeTab = null,
+  items = null,
+  title = "Most Interested",
+  subtitle = "What people are tracking",
+}) {
+  const [internalRows, setInternalRows] = useState(() =>
+    items || getSeedMostInterested(limit)
+  );
 
   useEffect(() => {
-    setRows(getMostInterested(limit));
-  }, [limit]);
+    if (!items) {
+      setInternalRows(getMostInterested(limit));
+    }
+  }, [limit, items]);
+
+  const displayRows = items || internalRows;
 
   return (
-    <section className="rounded-2xl border border-[#252529] bg-[#151518] p-6">
+    <section className="rounded-2xl border border-[#252529] bg-[#151518] p-6 shadow-[0_18px_45px_rgba(0,0,0,0.22)]">
       <div className="flex items-center justify-between gap-3">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#FF3B78]">
-            Most Interested
+            {title}
           </span>
           <h2 className="mt-2 text-lg font-black tracking-tight text-[#F5F5F5]">
-            What people are tracking
+            {subtitle}
           </h2>
         </div>
       </div>
 
       <div className="mt-6 flex flex-col gap-1">
-        {rows.length === 0 && (
+        {displayRows.length === 0 && (
           <p className="text-sm text-[#85858C]">Nothing ranked yet.</p>
         )}
 
-        {rows.map((row, index) => {
+        {displayRows.map((row, index) => {
           const isHighlighted = activeTab ? row.tabKey === activeTab : index === 0;
           return (
             <Link
-              key={`${row.type}-${row.id}`}
-              href={row.href}
-              className="group flex items-center gap-3 rounded-xl border border-transparent px-2 py-3 transition duration-300 hover:border-[#252529] hover:bg-[#101012]"
+              key={`${row.type || "item"}-${row.id || index}`}
+              href={row.href || `/movies/${row.id}`}
+              className="group flex items-center gap-3 rounded-xl border border-transparent px-2.5 py-3 transition duration-300 hover:border-[#252529] hover:bg-[#101012]"
             >
               <span
-                className={`w-9 shrink-0 text-2xl font-black leading-none tracking-tighter transition-colors duration-300 ${
+                className={`w-8 shrink-0 text-2xl font-black leading-none tracking-tighter transition-colors duration-300 ${
                   isHighlighted ? "text-[#FF3B78]" : "text-[#2E2E34] group-hover:text-[#B52F67]"
                 }`}
               >
@@ -57,10 +69,19 @@ export default function MostInterested({ limit = 5, activeTab = null }) {
 
               <span
                 aria-hidden
-                className="relative flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#252529]"
+                className="relative flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#252529] bg-[#101012]"
                 style={{ background: thumbGradients[index % thumbGradients.length] }}
               >
-                <span className="text-[10px] font-black text-[#F5F5F5]/70">F</span>
+                {row.poster ? (
+                  <img
+                    src={row.poster}
+                    alt=""
+                    className="h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <span className="text-[10px] font-black text-[#F5F5F5]/70">F</span>
+                )}
               </span>
 
               <span className="min-w-0 flex-1">

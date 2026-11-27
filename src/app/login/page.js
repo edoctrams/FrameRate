@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { loginUser } from "../../lib/auth";
+import { getSafeNextPath, loginUser, signInWithGoogle } from "../../lib/auth";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -51,7 +51,7 @@ export default function LoginPage() {
                 return;
               }
 
-              router.push("/dashboard-new");
+              router.replace(getSafeNextPath(new URLSearchParams(window.location.search).get("next")));
             }}
           >
             <div>
@@ -120,6 +120,11 @@ export default function LoginPage() {
 
           <button
             type="button"
+            onClick={async () => {
+              setError("");
+              const { error: oauthError } = await signInWithGoogle(new URLSearchParams(window.location.search).get("next"));
+              if (oauthError) setError(oauthError.message);
+            }}
             className="fr-button-secondary flex h-12 w-full items-center justify-center text-sm font-medium"
           >
             Continue with Google

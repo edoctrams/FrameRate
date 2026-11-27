@@ -252,3 +252,144 @@ input[type="range"]::-moz-range-thumb {
     padding-right: 4rem;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Cinematic Hero Animations & Effects                                        */
+/* -------------------------------------------------------------------------- */
+
+@keyframes cinematicFilmRollUp {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-50%);
+  }
+}
+
+@keyframes cinematicFilmRollDown {
+  0% {
+    transform: translateY(-50%);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes cinematicDrift {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-14px) rotate(1.5deg);
+  }
+}
+
+@keyframes cinematicDriftReverse {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(12px) rotate(-1.5deg);
+  }
+}
+
+@keyframes cinematicSpotlight {
+  0%, 100% {
+    opacity: 0.22;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(1.08) translate3d(8px, -6px, 0);
+  }
+}
+
+@keyframes cinematicStreak {
+  0% {
+    transform: translateX(-40%) translateY(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.45;
+  }
+  65% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translateX(110%) translateY(-24px);
+    opacity: 0;
+  }
+}
+
+@keyframes cinematicStreakDelayed {
+  0% {
+    transform: translateX(-30%) translateY(0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.35;
+  }
+  70% {
+    opacity: 0.25;
+  }
+  100% {
+    transform: translateX(120%) translateY(18px);
+    opacity: 0;
+  }
+}
+
+.cinematic-strip-up {
+  animation: cinematicFilmRollUp 65s linear infinite;
+  will-change: transform;
+}
+
+.cinematic-strip-down {
+  animation: cinematicFilmRollDown 80s linear infinite;
+  will-change: transform;
+}
+
+.cinematic-strip-up-slow {
+  animation: cinematicFilmRollUp 75s linear infinite;
+  will-change: transform;
+}
+
+.cinematic-drift {
+  animation: cinematicDrift 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+.cinematic-drift-reverse {
+  animation: cinematicDriftReverse 13s ease-in-out infinite;
+  will-change: transform;
+}
+
+.cinematic-spotlight {
+  animation: cinematicSpotlight 12s ease-in-out infinite alternate;
+  will-change: opacity, transform;
+}
+
+.cinematic-streak {
+  animation: cinematicStreak 22s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.cinematic-streak-delayed {
+  animation: cinematicStreakDelayed 28s cubic-bezier(0.4, 0, 0.6, 1) infinite 8s;
+  will-change: transform, opacity;
+}
+
+/* Reduced Motion Override */
+@media (prefers-reduced-motion: reduce) {
+  .cinematic-strip-up,
+  .cinematic-strip-down,
+  .cinematic-strip-up-slow,
+  .cinematic-drift,
+  .cinematic-drift-reverse,
+  .cinematic-spotlight,
+  .cinematic-streak,
+  .cinematic-streak-delayed {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+

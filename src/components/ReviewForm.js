@@ -21,7 +21,17 @@ const defaultAdvanced = {
   editing: 8,
 };
 
-export default function ReviewForm({ movieId, movieTitle, initialReview, onClose, onSave }) {
+export default function ReviewForm({
+  movieId,
+  type = "movie",
+  movieTitle,
+  movieMeta = null,
+  internalMovieId = null,
+  initialReview,
+  onClose,
+  onSave,
+  error,
+}) {
   const [rating, setRating] = useState(initialReview?.overallRating || 8);
   const [text, setText] = useState(initialReview?.text || "");
   const [spoiler, setSpoiler] = useState(initialReview?.containsSpoilers || false);
@@ -45,7 +55,12 @@ export default function ReviewForm({ movieId, movieTitle, initialReview, onClose
 
     const review = {
       ...(initialReview?.id && { id: initialReview.id }),
+      // TMDB id from the URL: saveReview maps it to the internal movies row.
       movieId: String(movieId),
+      type,
+      movieTitle,
+      movie: movieMeta,
+      internalMovieId,
       overallRating: rating,
       text: text.trim(),
       containsSpoilers: spoiler,
@@ -203,6 +218,15 @@ export default function ReviewForm({ movieId, movieTitle, initialReview, onClose
                 Submit Anyway
               </button>
             </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="mt-5 rounded-lg border border-[#FF3B78]/60 bg-[#FF3B78]/10 px-4 py-3">
+            <p className="text-sm font-semibold text-[#F5F5F5]">
+              Your review was not saved
+            </p>
+            <p className="mt-1 text-sm leading-6 text-[#85858C]">{error}</p>
           </div>
         )}
 

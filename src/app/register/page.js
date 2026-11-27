@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { registerUser } from "../../lib/auth";
+import { registerUser, signInWithGoogle } from "../../lib/auth";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -15,6 +15,7 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -26,7 +27,7 @@ export default function RegisterPage() {
 
     setError("");
 
-    const { error } = await registerUser({
+    const { data, error } = await registerUser({
       name,
       username,
       email,
@@ -38,7 +39,11 @@ export default function RegisterPage() {
       return;
     }
 
-    router.push("/dashboard-new");
+    if (data?.session) {
+      router.replace("/dashboard-new");
+    } else {
+      setNotice("Account created. Check your email to confirm your address, then sign in.");
+    }
   };
 
   return (
@@ -168,6 +173,11 @@ export default function RegisterPage() {
                 {error}
               </p>
             )}
+            {notice && (
+              <p className="rounded-lg border border-[#252529] bg-[#101012] px-4 py-3 text-sm text-[#F5F5F5]">
+                {notice}
+              </p>
+            )}
 
             <button type="submit" className="fr-button h-12 w-full">
               Create Account
@@ -182,6 +192,11 @@ export default function RegisterPage() {
 
           <button
             type="button"
+            onClick={async () => {
+              setError("");
+              const { error: oauthError } = await signInWithGoogle();
+              if (oauthError) setError(oauthError.message);
+            }}
             className="fr-button-secondary flex h-12 w-full items-center justify-center text-sm font-medium"
           >
             Continue with Google

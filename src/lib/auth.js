@@ -1,13 +1,17 @@
-import { supabase } from "./supabase";
-import { safeGetItem, safeSetItem } from "./storage";
 
-export const AUTH_KEY = "frameRateUser";
+import { supabase } from "./supabase";
 
 // Get the currently signed-in Supabase user
 export async function getCurrentUser() {
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
+
+  if (error) {
+    console.error("Error getting current user:", error.message);
+    return null;
+  }
 
   return user;
 }
@@ -25,36 +29,26 @@ export async function registerUser({
   email,
   password,
 }) {
+  const cleanUsername = username.trim().replace(/^@/, "");
+  const cleanName = name.trim();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
+    options: {
+      emailRedirectTo: `${window.location.origin}/auth/callback`,
+      data: {
+        username: cleanUsername,
+        display_name: cleanName,
+      },
+    },
   });
 
   if (error) {
     return { data: null, error };
   }
 
-  const user = data.user;
-
-  if (!user) {
-    return {
-      data: null,
-      error: new Error("Could not create user."),
-    };
-  }
-
-  const { error: profileError } = await supabase
-    .from("profiles")
-    .insert({
-      id: user.id,
-      username: username.trim(),
-      display_name: name.trim(),
-    });
-
-  if (profileError) {
-    return { data: null, error: profileError };
-  }
-
+  // When email confirmation is disabled Supabase returns a session immediately.
+  // The database trigger in the migration creates profiles for both cases.
   return { data, error: null };
 }
 
@@ -65,11 +59,36 @@ export async function loginUser(email, password) {
     password,
   });
 
-  return { data, error };
+  if (error) {
+    return { data: null, error };
+  }
+
+  return { data, error: null };
 }
 
 // Sign out
 export async function signOut() {
-  await supabase.auth.signOut();
-  safeSetItem(AUTH_KEY, null);
+  const { error } = await supabase.auth.signOut();
+  return { error: error || null };
+}
+
+export async function signInWithGoogle(redirectTo) {
+  const callback = new URL("/auth/callback", window.location.origin);
+  if (redirectTo) callback.searchParams.set("next", redirectTo);
+  return supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: callback.toString() },
+  });
+}
+
+export function getSafeNextPath(value, fallback = "/dashboard-new") {
+  if (
+    typeof value !== "string" ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\")
+  ) {
+    return fallback;
+  }
+  return value;
 }
