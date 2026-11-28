@@ -1,86 +1,161 @@
+
 "use client";
-
-/* eslint-disable react-hooks/set-state-in-effect */
-
-/* Discussion detail — works for seeded discussions and for anything a user
-   creates in Spaces, because the record is resolved from the same store the
-   create form writes to. */
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+
 import Navbar from "./navbar";
 import MostInterested from "./MostInterested";
 import SignInGate from "./SignInGate";
 import CommentRow from "./CommentRow";
+
 import { getCurrentUser } from "../lib/auth";
 import {
-  addComment,
   formatCount,
   formatPostedAt,
-  getCommentCount,
-  getCommentThread,
-  getInterestedCount,
-  getSeedComments,
-  getSpacesItem,
   getTabByType,
-  hasShownInterest,
-  toggleInterest,
 } from "../lib/spaces";
+
+import {
+  getSupabaseDiscussionById,
+  getSupabaseComments,
+  addSupabaseComment,
+  toggleSupabaseInterest,
+  hasSupabaseInterest,
+} from "../lib/spacesSupabase";
 
 export default function DiscussionDetail({ id, initialItem = null }) {
   const tab = getTabByType("discussion");
 
   const [discussion, setDiscussion] = useState(initialItem);
-  const [ready, setReady] = useState(Boolean(initialItem));
-  const [thread, setThread] = useState(() => getSeedComments("discussion", id));
-  const [commentCount, setCommentCount] = useState(
-    Number(initialItem?.replies ?? 0) || 0
-  );
-  const [interested, setInterested] = useState(Number(initialItem?.interested ?? 0) || 0);
+  const [ready, setReady] = useState(false);
+
+  const [thread, setThread] = useState([]);
+  const [commentCount, setCommentCount] = useState(0);
+  const [interested, setInterested] = useState(0);
   const [active, setActive] = useState(false);
+
   const [replyText, setReplyText] = useState("");
   const [showGate, setShowGate] = useState(false);
 
+  const [actionError, setActionError] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [voting, setVoting] = useState(false);
+
+  // Load the discussion, comments and current user's vote.
   useEffect(() => {
-    setDiscussion(getSpacesItem("discussion", id));
-    setReady(true);
-    setThread(getCommentThread("discussion", id));
-    setCommentCount(getCommentCount("discussion", id));
-    setInterested(getInterestedCount("discussion", id));
-    setActive(hasShownInterest("discussion", id));
+    let cancelled = false;
+
+    async function loadDiscussion() {
+      setReady(false);
+      setActionError("");
+
+      const [
+        discussionResult,
+        commentsResult,
+        interestResult,
+      ] = await Promise.all([
+        getSupabaseDiscussionById(id),
+        getSupabaseComments(id),
+        hasSupabaseInterest(id),
+      ]);
+
+      if (cancelled) return;
+
+      if (discussionResult.error) {
+        setDiscussion(null);
+        setReady(true);
+        setActionError(discussionResult.error.message);
+        return;
+      }
+
+      if (commentsResult.error) {
+        setActionError(commentsResult.error.message);
+      }
+
+      if (interestResult.error) {
+        setActionError(interestResult.error.message);
+      }
+
+      const item = discussionResult.data;
+
+      setDiscussion(item);
+      setThread(commentsResult.data || []);
+      setCommentCount(item.replies || 0);
+      setInterested(item.interested || 0);
+      setActive(interestResult.data || false);
+
+      setReady(true);
+    }
+
+    loadDiscussion();
+
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
-  const requireUser = (action) => {
-    const user = getCurrentUser();
+  // Check whether the user is signed in.
+  const requireUser = async () => {
+    const user = await getCurrentUser();
+
     if (!user) {
       setShowGate(true);
-      return null;
+      return false;
     }
-    return user;
+
+    return true;
   };
 
-  const handleInterest = () => {
-    if (!requireUser()) return;
-    const result = toggleInterest("discussion", id);
-    setActive(result.active);
-    setInterested(result.count);
+  // Add or remove the current user's interest vote.
+  const handleInterest = async () => {
+    if (voting) return;
+
+    const signedIn = await requireUser();
+    if (!signedIn) return;
+
+    setVoting(true);
+    setActionError("");
+
+    const { data, error } = await toggleSupabaseInterest(id);
+
+    if (error) {
+      setActionError(error.message);
+    } else {
+      setActive(data.active);
+      setInterested(data.count);
+    }
+
+    setVoting(false);
   };
 
-  const addReply = () => {
-    if (!replyText.trim()) return;
-    const user = requireUser();
-    if (!user) return;
+  // Publish a new comment.
+  const addReply = async () => {
+    const content = replyText.trim();
 
-    addComment("discussion", id, {
-      id: Date.now(),
-      author: user.name || "You",
-      createdAt: new Date().toISOString(),
-      content: replyText.trim(),
-    });
+    if (!content || posting) return;
 
-    setThread(getCommentThread("discussion", id));
-    setCommentCount(getCommentCount("discussion", id));
-    setReplyText("");
+    const signedIn = await requireUser();
+    if (!signedIn) return;
+
+    setPosting(true);
+    setActionError("");
+
+    const { data, error } = await addSupabaseComment(id, content);
+
+    if (error) {
+      setActionError(error.message);
+      setPosting(false);
+      return;
+    }
+
+    if (data) {
+      setThread((previous) => [...previous, data]);
+      setCommentCount((previous) => previous + 1);
+      setReplyText("");
+    }
+
+    setPosting(false);
   };
 
   if (!ready) {
@@ -88,7 +163,9 @@ export default function DiscussionDetail({ id, initialItem = null }) {
       <main className="fr-page">
         <Navbar />
         <div className="fr-shell">
-          <p className="text-sm text-[#85858C]">Loading discussion…</p>
+          <p className="text-sm text-[#85858C]">
+            Loading discussion…
+          </p>
         </div>
       </main>
     );
@@ -98,19 +175,28 @@ export default function DiscussionDetail({ id, initialItem = null }) {
     return (
       <main className="fr-page">
         <Navbar />
+
         <div className="fr-shell text-center">
-          <h1 className="text-3xl font-black text-[#F5F5F5]">Discussion not found</h1>
+          <h1 className="text-3xl font-black text-[#F5F5F5]">
+            Discussion not found
+          </h1>
+
           <p className="mt-3 text-sm text-[#85858C]">
             This conversation may have been removed, or the link is incorrect.
           </p>
-          <Link href={tab.href} className="fr-button mt-6 inline-flex rounded-full">
+
+          <Link
+            href={tab.href}
+            className="fr-button mt-6 inline-flex rounded-full"
+          >
             Back to Discussions
           </Link>
         </div>
       </main>
     );
   }
-return (
+
+  return (
     <main className="fr-page">
       <Navbar />
 
@@ -129,7 +215,8 @@ return (
                 <span className="rounded-full border border-[#FF3B78]/30 bg-[#FF3B78]/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF3B78]">
                   Discussion
                 </span>
-                {discussion.movie ? (
+
+                {discussion.movie && (
                   discussion.movieId ? (
                     <Link
                       href={`/movie/${discussion.movieId}`}
@@ -142,7 +229,7 @@ return (
                       {discussion.movie}
                     </span>
                   )
-                ) : null}
+                )}
               </div>
 
               <h1 className="mt-5 text-3xl font-black leading-tight tracking-tight text-[#F5F5F5] sm:text-4xl">
@@ -153,20 +240,29 @@ return (
                 <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#252529] bg-[#080808] text-xs font-bold text-[#FF3B78]">
                   {discussion.author?.charAt(0)?.toUpperCase() || "U"}
                 </span>
-                <span className="font-semibold text-[#F5F5F5]">{discussion.author}</span>
+
+                <span className="font-semibold text-[#F5F5F5]">
+                  {discussion.author}
+                </span>
+
                 <span className="text-[#55555C]">·</span>
-                <span className="text-xs text-[#55555C]">{formatPostedAt(discussion)}</span>
+
+                <span className="text-xs text-[#55555C]">
+                  {formatPostedAt(discussion)}
+                </span>
               </div>
 
               <div className="mt-8 border-t border-[#252529] pt-8 text-base leading-8 text-[#85858C]">
-                {discussion.content || "No content provided for this discussion."}
+                {discussion.content ||
+                  "No content provided for this discussion."}
               </div>
 
               <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-[#252529] pt-6">
                 <button
                   type="button"
                   onClick={handleInterest}
-                  className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition ${
+                  disabled={voting}
+                  className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
                     active
                       ? "border border-[#FF3B78] bg-[#FF3B78] text-[#F5F5F5]"
                       : "border border-[#FF3B78]/40 bg-[#FF3B78]/10 text-[#FF3B78] hover:border-[#FF3B78]"
@@ -175,8 +271,10 @@ return (
                   <span aria-hidden>▲</span>
                   {formatCount(interested)} Interested
                 </button>
+
                 <span className="text-sm text-[#85858C]">
-                  {commentCount} {commentCount === 1 ? "comment" : "comments"}
+                  {commentCount}{" "}
+                  {commentCount === 1 ? "comment" : "comments"}
                 </span>
               </div>
             </article>
@@ -193,13 +291,19 @@ return (
                   </p>
                 ) : (
                   thread.map((reply) => (
-                    <CommentRow key={`discussion-${id}-reply-${reply.id}`} comment={reply} />
+                    <CommentRow
+                      key={`discussion-${id}-reply-${reply.id}`}
+                      comment={reply}
+                    />
                   ))
                 )}
               </div>
 
               <div className="mt-8 rounded-2xl border border-[#252529] bg-[#151518] p-5 sm:p-6">
-                <h3 className="text-lg font-bold text-[#F5F5F5]">Join the discussion</h3>
+                <h3 className="text-lg font-bold text-[#F5F5F5]">
+                  Join the discussion
+                </h3>
+
                 <textarea
                   value={replyText}
                   onChange={(event) => setReplyText(event.target.value)}
@@ -207,14 +311,21 @@ return (
                   placeholder="Write your reply…"
                   className="mt-4 w-full resize-none rounded-lg border border-[#252529] bg-[#080808] px-4 py-3 text-[#F5F5F5] outline-none transition placeholder:text-[#55555C] focus:border-[#FF3B78] focus:ring-2 focus:ring-[#FF3B78]/20"
                 />
+
+                {actionError && (
+                  <p className="mt-3 text-sm text-red-400">
+                    {actionError}
+                  </p>
+                )}
+
                 <div className="mt-4 flex justify-end">
                   <button
                     type="button"
                     onClick={addReply}
-                    disabled={!replyText.trim()}
+                    disabled={!replyText.trim() || posting}
                     className="fr-button rounded-full disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Post Reply
+                    {posting ? "Posting..." : "Post Reply"}
                   </button>
                 </div>
               </div>
@@ -227,7 +338,11 @@ return (
         </div>
       </div>
 
-      <SignInGate open={showGate} action="join this discussion" onClose={() => setShowGate(false)} />
+      <SignInGate
+        open={showGate}
+        action="join this discussion"
+        onClose={() => setShowGate(false)}
+      />
     </main>
   );
 }
