@@ -19,8 +19,13 @@ export async function GET(request) {
 
     if (!apiKey) {
       return NextResponse.json(
-        { error: "News API key is not configured" },
-        { status: 500 }
+        {
+          articles: [],
+          configured: false,
+          error:
+            "News API key is not configured. Add GNEWS_API_KEY to .env.local to enable live movie news.",
+        },
+        { status: 503 }
       );
     }
 
@@ -48,6 +53,7 @@ export async function GET(request) {
       `https://gnews.io/api/v4/search?${params}`,
       {
         next: { revalidate: 1800 },
+        signal: AbortSignal.timeout(15000),
       }
     );
 
@@ -55,12 +61,23 @@ export async function GET(request) {
       console.error("GNews API status:", response.status);
 
       return NextResponse.json(
-        { error: "Unable to retrieve movie news right now" },
+        { articles: [], error: "Unable to retrieve movie news right now." },
         { status: 502 }
       );
     }
 
-    const data = await response.json();
+    const rawText = await response.text();
+    let data = {};
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        return NextResponse.json(
+          { articles: [], error: "Received an invalid response from the news service." },
+          { status: 502 }
+        );
+      }
+    }
 
     const articles = (data.articles || []).map((article) => ({
       id: article.id,

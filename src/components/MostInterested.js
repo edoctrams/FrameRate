@@ -11,7 +11,10 @@ import {
   getTabByType,
 } from "../lib/spaces";
 
-import { getSupabaseDiscussions } from "../lib/spacesSupabase";
+import {
+  getSupabaseDiscussions,
+  normalizeDiscussionTopic,
+} from "../lib/spacesSupabase";
 
 const thumbGradients = [
   "linear-gradient(160deg, rgba(255,59,120,0.5), rgba(90,20,50,0.4) 55%, rgba(8,8,8,0.95))",
@@ -28,11 +31,14 @@ export default function MostInterested({
   title = "Most Interested",
   subtitle = "What people are tracking",
 }) {
+  const isDynamicTab =
+    !items && (activeTab === "discussions" || activeTab === "trailers");
+
   const [internalRows, setInternalRows] = useState(
-    () => items || getSeedMostInterested(limit)
+    () => items || (isDynamicTab ? [] : getSeedMostInterested(limit))
   );
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(isDynamicTab);
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
@@ -58,7 +64,17 @@ export default function MostInterested({
           setLoadError(true);
           setInternalRows([]);
         } else {
-          const ranked = [...(data || [])]
+          const uniqueDiscussions = Array.from(
+            new Map(
+              (data || []).map((discussion) => [
+                normalizeDiscussionTopic(discussion.title) ||
+                  `id-${discussion.id}`,
+                discussion,
+              ])
+            ).values()
+          );
+
+          const ranked = uniqueDiscussions
             .sort((a, b) => {
               if (b.interested !== a.interested) {
                 return b.interested - a.interested;
@@ -92,11 +108,19 @@ export default function MostInterested({
             { cache: "no-store" }
           );
 
-          const result = await response.json();
+          const rawText = await response.text();
+          let result = null;
+          if (rawText) {
+            try {
+              result = JSON.parse(rawText);
+            } catch {
+              result = null;
+            }
+          }
 
-          if (!response.ok || !result.success) {
+          if (!response.ok || !result?.success) {
             throw new Error(
-              result.error || "Unable to load trailer rankings."
+              result?.error || "Unable to load trailer rankings."
             );
           }
 
@@ -116,7 +140,7 @@ export default function MostInterested({
             setInternalRows(rankedTrailers);
           }
         } catch (error) {
-          console.error("Trailer ranking loading error:", error);
+          console.warn("Trailer ranking loading warning:", error?.message || error);
 
           if (!cancelled) {
             setLoadError(true);

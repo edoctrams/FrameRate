@@ -14,7 +14,8 @@ export async function GET(request) {
 
     let collectionsQuery = supabase
       .from("collections")
-      .select("id, name, description, creator_id, created_at")
+      .select("id, name, description, creator_id, created_at, is_public")
+      .eq("is_public", true)
       .order("created_at", { ascending: false })
       .limit(30);
 
@@ -25,8 +26,31 @@ export async function GET(request) {
       );
     }
 
-    const { data: collections, error: collectionsError } =
+    let { data: collections, error: collectionsError } =
       await collectionsQuery;
+
+    if (
+      collectionsError &&
+      (collectionsError.code === "42703" ||
+        collectionsError.code === "PGRST204" ||
+        String(collectionsError.message || "").includes("is_public"))
+    ) {
+      let fallbackQuery = supabase
+        .from("collections")
+        .select("id, name, description, creator_id, created_at")
+        .order("created_at", { ascending: false })
+        .limit(30);
+
+      if (query) {
+        fallbackQuery = fallbackQuery.or(
+          `name.ilike.%${query}%,description.ilike.%${query}%`
+        );
+      }
+
+      const fallback = await fallbackQuery;
+      collections = fallback.data;
+      collectionsError = fallback.error;
+    }
 
     if (collectionsError) {
       console.error("Collections search database error:", collectionsError);

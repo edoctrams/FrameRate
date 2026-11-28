@@ -175,7 +175,7 @@ export default async function DashboardPage() {
 
           {/* Right Sidebar — Approximately 24–28% width */}
           <aside className="lg:sticky lg:top-24 lg:self-start">
-            <MostInterested limit={5} />
+            <MostInterested activeTab="discussions" limit={5} />
           </aside>
         </div>
       </div>

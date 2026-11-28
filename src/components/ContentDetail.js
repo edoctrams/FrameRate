@@ -98,11 +98,21 @@ export default function ContentDetail({
             { cache: "no-store" }
           );
 
-          if (!response.ok) {
-            throw new Error("Unable to load trailer details.");
+          const rawText = await response.text();
+          let result = null;
+          if (rawText) {
+            try {
+              result = JSON.parse(rawText);
+            } catch {
+              result = null;
+            }
           }
 
-          const result = await response.json();
+          if (!response.ok || !result?.success) {
+            throw new Error(
+              result?.error || "Unable to load trailer details."
+            );
+          }
 
           loadedItem = (result.trailers || []).find(
             (trailer) => trailer.id === id

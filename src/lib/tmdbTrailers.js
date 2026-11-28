@@ -1,9 +1,25 @@
 
 import "server-only";
 
+import { createClient } from "@supabase/supabase-js";
 import { tmdbFetch } from "./tmdb";
 import { tmdbPoster, tmdbBackdrop } from "./tmdbImage";
 import { supabaseAdmin } from "./supabaseAdmin";
+
+const supabasePublicUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabasePublishableKey =
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+const supabaseReadOnly =
+  supabasePublicUrl && supabasePublishableKey
+    ? createClient(supabasePublicUrl, supabasePublishableKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+          detectSessionInUrl: false,
+        },
+      })
+    : null;
 
 /*
   Frame Rate — Trailer Discovery Engine
@@ -416,59 +432,121 @@ async function syncTrailerPostToSupabase(trailer, movieDatabaseId) {
 // because calculateRanking() uses trailer.id as its lookup key.
 
 async function getTrailerEngagementFromSupabase(trailers) {
-  const databaseIds = trailers
-    .map((trailer) => Number(trailer.spacesItemId))
-    .filter((id) => Number.isSafeInteger(id) && id > 0);
+  const client = supabaseAdmin || supabaseReadOnly;
+  if (!client || trailers.length === 0) return {};
 
-  if (databaseIds.length === 0) return {};
+  try {
+    const databaseIds = trailers
+      .map((trailer) => Number(trailer.spacesItemId))
+      .filter((id) => Number.isSafeInteger(id) && id > 0);
 
-  const { data, error } = await supabaseAdmin
-    .from("spaces_items")
-    .select(`
-      id,
-      spaces_comments(count),
-      spaces_interests(count)
-    `)
-    .eq("type", "trailer")
-    .in("id", databaseIds);
+    let data = [];
 
-  if (error) {
-    throw error;
-  }
+    if (databaseIds.length > 0) {
+      const result = await client
+        .from("spaces_items")
+        .select(`
+          id,
+          tmdb_video_key,
+          spaces_comments(count),
+          spaces_interests(count)
+        `)
+        .eq("type", "trailer")
+        .in("id", databaseIds);
 
-  const engagementByDatabaseId = new Map(
-    (data || []).map((post) => [
-      Number(post.id),
-      {
-        comments: Number(
-          post.spaces_comments?.[0]?.count || 0
-        ),
-        interested: Number(
-          post.spaces_interests?.[0]?.count || 0
-        ),
-      },
-    ])
-  );
+      if (result.error) {
+        throw result.error;
+      }
 
-  const engagementByTrailer = {};
+      data = result.data || [];
+    } else {
+      const videoKeys = trailers
+        .map((trailer) => trailer.videoKey)
+        .filter(Boolean);
 
-  for (const trailer of trailers) {
-    const engagement = engagementByDatabaseId.get(
-      Number(trailer.spacesItemId)
-    );
+      if (videoKeys.length === 0) return {};
 
-    if (engagement) {
-      engagementByTrailer[trailer.id] = engagement;
+      const result = await client
+        .from("spaces_items")
+        .select(`
+          id,
+          tmdb_video_key,
+          spaces_comments(count),
+          spaces_interests(count)
+        `)
+        .eq("type", "trailer")
+        .in("tmdb_video_key", videoKeys);
+
+      if (result.error) {
+        throw result.error;
+      }
+
+      data = result.data || [];
     }
-  }
 
-  return engagementByTrailer;
+    const engagementByDatabaseId = new Map();
+    const engagementByVideoKey = new Map();
+
+    for (const post of data) {
+      const entry = {
+        spacesItemId: Number(post.id),
+        comments: Number(post.spaces_comments?.[0]?.count || 0),
+        interested: Number(post.spaces_interests?.[0]?.count || 0),
+      };
+      engagementByDatabaseId.set(Number(post.id), entry);
+      if (post.tmdb_video_key) {
+        engagementByVideoKey.set(post.tmdb_video_key, entry);
+      }
+    }
+
+    const engagementByTrailer = {};
+
+    for (const trailer of trailers) {
+      const engagement =
+        engagementByDatabaseId.get(Number(trailer.spacesItemId)) ||
+        engagementByVideoKey.get(trailer.videoKey);
+
+      if (engagement) {
+        if (!trailer.spacesItemId && engagement.spacesItemId) {
+          trailer.spacesItemId = engagement.spacesItemId;
+        }
+        engagementByTrailer[trailer.id] = {
+          comments: engagement.comments,
+          interested: engagement.interested,
+        };
+      }
+    }
+
+    return engagementByTrailer;
+  } catch (error) {
+    console.warn(
+      "Unable to load trailer engagement from Supabase:",
+      error?.message || error
+    );
+    return {};
+  }
 }
 
 
 // Synchronize one trailer and return its permanent database ID.
 
+let hasWarnedMissingAdmin = false;
+
 async function syncTrailerToSupabase(trailer) {
+  if (!supabaseAdmin) {
+    if (!hasWarnedMissingAdmin) {
+      hasWarnedMissingAdmin = true;
+      console.warn(
+        "SUPABASE_SECRET_KEY is not configured; skipping Supabase trailer sync and using read-only lookup."
+      );
+    }
+
+    return {
+      ...trailer,
+      spacesItemId: null,
+    };
+  }
+
   try {
     const movieDatabaseId = await syncMovieToSupabase(trailer);
 

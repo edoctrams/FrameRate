@@ -5,6 +5,7 @@ export default function EmptyState({
   description,
   actionLabel,
   actionHref = "/",
+  onAction = null,
   secondaryAction,
 }) {
   return (
@@ -14,12 +15,22 @@ export default function EmptyState({
       <p className="mt-3 text-[#85858C]">{description}</p>
 
       {actionLabel && (
-        <Link
-          href={actionHref}
-          className="fr-button mt-6 inline-flex"
-        >
-          {actionLabel}
-        </Link>
+        onAction ? (
+          <button
+            type="button"
+            onClick={onAction}
+            className="fr-button mt-6 inline-flex"
+          >
+            {actionLabel}
+          </button>
+        ) : (
+          <Link
+            href={actionHref}
+            className="fr-button mt-6 inline-flex"
+          >
+            {actionLabel}
+          </Link>
+        )
       )}
 
       {secondaryAction}

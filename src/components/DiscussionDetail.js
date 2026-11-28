@@ -20,9 +20,48 @@ import {
   getSupabaseDiscussionById,
   getSupabaseComments,
   addSupabaseComment,
+  updateSupabaseComment,
+  deleteSupabaseComment,
+  toggleSupabaseCommentLike,
   toggleSupabaseInterest,
   hasSupabaseInterest,
 } from "../lib/spacesSupabase";
+
+function buildCommentTree(flatComments = []) {
+  const byId = new Map();
+  const roots = [];
+
+  for (const comment of flatComments) {
+    byId.set(comment.id, { ...comment, children: [] });
+  }
+
+  for (const comment of flatComments) {
+    const node = byId.get(comment.id);
+    const parentId = comment.parentCommentId;
+    if (parentId && byId.has(parentId)) {
+      byId.get(parentId).children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+
+  return roots;
+}
+
+function collectDescendantIds(flatComments, targetId) {
+  const toRemove = new Set([targetId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const c of flatComments) {
+      if (c.parentCommentId && toRemove.has(c.parentCommentId) && !toRemove.has(c.id)) {
+        toRemove.add(c.id);
+        changed = true;
+      }
+    }
+  }
+  return toRemove;
+}
 
 export default function DiscussionDetail({ id, initialItem = null }) {
   const tab = getTabByType("discussion");
@@ -34,6 +73,7 @@ export default function DiscussionDetail({ id, initialItem = null }) {
   const [commentCount, setCommentCount] = useState(0);
   const [interested, setInterested] = useState(0);
   const [active, setActive] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState(null);
 
   const [replyText, setReplyText] = useState("");
   const [showGate, setShowGate] = useState(false);
@@ -54,13 +94,17 @@ export default function DiscussionDetail({ id, initialItem = null }) {
         discussionResult,
         commentsResult,
         interestResult,
+        currentUser,
       ] = await Promise.all([
         getSupabaseDiscussionById(id),
         getSupabaseComments(id),
         hasSupabaseInterest(id),
+        getCurrentUser(),
       ]);
 
       if (cancelled) return;
+
+      setCurrentUserId(currentUser?.id || null);
 
       if (discussionResult.error) {
         setDiscussion(null);
@@ -78,10 +122,11 @@ export default function DiscussionDetail({ id, initialItem = null }) {
       }
 
       const item = discussionResult.data;
+      const loadedComments = commentsResult.data || [];
 
       setDiscussion(item);
-      setThread(commentsResult.data || []);
-      setCommentCount(item.replies || 0);
+      setThread(loadedComments);
+      setCommentCount(loadedComments.length || item.replies || 0);
       setInterested(item.interested || 0);
       setActive(interestResult.data || false);
 
@@ -129,7 +174,7 @@ export default function DiscussionDetail({ id, initialItem = null }) {
     setVoting(false);
   };
 
-  // Publish a new comment.
+  // Publish a new top-level comment.
   const addReply = async () => {
     const content = replyText.trim();
 
@@ -156,6 +201,133 @@ export default function DiscussionDetail({ id, initialItem = null }) {
     }
 
     setPosting(false);
+  };
+
+  // Publish a nested reply to an existing comment.
+  const handleNestedReply = async (parentCommentId, content) => {
+    const signedIn = await requireUser();
+    if (!signedIn) return false;
+
+    setActionError("");
+
+    const { data, error } = await addSupabaseComment(
+      id,
+      content,
+      parentCommentId
+    );
+
+    if (error) {
+      setActionError(error.message);
+      return false;
+    }
+
+    if (data) {
+      setThread((previous) => [...previous, data]);
+      setCommentCount((previous) => previous + 1);
+      return true;
+    }
+
+    return false;
+  };
+
+  // Like or unlike a comment or reply with optimistic UI and rollback on error.
+  const handleToggleCommentLike = async (commentId) => {
+    const signedIn = await requireUser();
+    if (!signedIn) return;
+
+    setActionError("");
+
+    const target = thread.find((item) => item.id === commentId);
+    const prevLiked = Boolean(target?.likedByMe);
+    const prevCount = Number(target?.likesCount ?? 0);
+
+    // Optimistic update
+    setThread((previous) =>
+      previous.map((item) =>
+        item.id === commentId
+          ? {
+              ...item,
+              likedByMe: !prevLiked,
+              likesCount: Math.max(0, prevCount + (prevLiked ? -1 : 1)),
+            }
+          : item
+      )
+    );
+
+    const { data, error } = await toggleSupabaseCommentLike(commentId);
+
+    if (error) {
+      // Restore previous state on failure
+      setThread((previous) =>
+        previous.map((item) =>
+          item.id === commentId
+            ? { ...item, likedByMe: prevLiked, likesCount: prevCount }
+            : item
+        )
+      );
+      setActionError(error.message);
+      return;
+    }
+
+    if (data) {
+      setThread((previous) =>
+        previous.map((item) =>
+          item.id === commentId
+            ? { ...item, likedByMe: data.active, likesCount: data.count }
+            : item
+        )
+      );
+    }
+  };
+
+  // Edit a comment owned by the current user.
+  const handleEditComment = async (commentId, content) => {
+    const signedIn = await requireUser();
+    if (!signedIn) return false;
+
+    setActionError("");
+
+    const { data, error } = await updateSupabaseComment(commentId, content);
+
+    if (error) {
+      setActionError(error.message);
+      return false;
+    }
+
+    if (data) {
+      setThread((previous) =>
+        previous.map((item) =>
+          item.id === commentId
+            ? { ...item, content: data.content, updatedAt: data.updatedAt }
+            : item
+        )
+      );
+      return true;
+    }
+
+    return false;
+  };
+
+  // Delete a comment (and its cascaded replies) owned by the current user.
+  const handleDeleteComment = async (commentId) => {
+    const signedIn = await requireUser();
+    if (!signedIn) return;
+
+    setActionError("");
+
+    const { error } = await deleteSupabaseComment(commentId);
+
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+
+    setThread((previous) => {
+      const removedIds = collectDescendantIds(previous, commentId);
+      const next = previous.filter((item) => !removedIds.has(item.id));
+      setCommentCount(next.length);
+      return next;
+    });
   };
 
   if (!ready) {
@@ -210,9 +382,9 @@ export default function DiscussionDetail({ id, initialItem = null }) {
 
         <div className="mt-8 grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-w-0 px-2 sm:px-8 xl:px-0">
-            <article className="rounded-2xl border border-[#252529] bg-[#151518] p-6 sm:p-8">
+            <article className="rounded-2xl border border-[#252529] bg-[#151518] p-5 sm:p-6">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-[#FF3B78]/30 bg-[#FF3B78]/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF3B78]">
+                <span className="rounded-full border border-[#FF3B78]/30 bg-[#FF3B78]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF3B78]">
                   Discussion
                 </span>
 
@@ -220,24 +392,24 @@ export default function DiscussionDetail({ id, initialItem = null }) {
                   discussion.movieId ? (
                     <Link
                       href={`/movie/${discussion.movieId}`}
-                      className="rounded-full border border-[#252529] bg-[#101012] px-3 py-1.5 text-xs text-[#85858C] transition hover:border-[#FF3B78]/50 hover:text-[#FF3B78]"
+                      className="rounded-full border border-[#252529] bg-[#101012] px-3 py-1 text-xs text-[#85858C] transition hover:border-[#FF3B78]/50 hover:text-[#FF3B78]"
                     >
                       {discussion.movie}
                     </Link>
                   ) : (
-                    <span className="rounded-full border border-[#252529] bg-[#101012] px-3 py-1.5 text-xs text-[#85858C]">
+                    <span className="rounded-full border border-[#252529] bg-[#101012] px-3 py-1 text-xs text-[#85858C]">
                       {discussion.movie}
                     </span>
                   )
                 )}
               </div>
 
-              <h1 className="mt-5 text-3xl font-black leading-tight tracking-tight text-[#F5F5F5] sm:text-4xl">
+              <h1 className="mt-3.5 text-2xl font-black leading-snug tracking-tight text-[#F5F5F5] sm:text-3xl">
                 {discussion.title}
               </h1>
 
-              <div className="mt-5 flex flex-wrap items-center gap-2 text-sm text-[#85858C]">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[#252529] bg-[#080808] text-xs font-bold text-[#FF3B78]">
+              <div className="mt-3.5 flex flex-wrap items-center gap-2 text-sm text-[#85858C]">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[#252529] bg-[#080808] text-xs font-bold text-[#FF3B78]">
                   {discussion.author?.charAt(0)?.toUpperCase() || "U"}
                 </span>
 
@@ -252,12 +424,12 @@ export default function DiscussionDetail({ id, initialItem = null }) {
                 </span>
               </div>
 
-              <div className="mt-8 border-t border-[#252529] pt-8 text-base leading-8 text-[#85858C]">
+              <div className="mt-5 border-t border-[#252529] pt-5 text-sm leading-7 text-[#85858C] sm:text-base">
                 {discussion.content ||
                   "No content provided for this discussion."}
               </div>
 
-              <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-[#252529] pt-6">
+              <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[#252529] pt-4">
                 <button
                   type="button"
                   onClick={handleInterest}
@@ -279,37 +451,49 @@ export default function DiscussionDetail({ id, initialItem = null }) {
               </div>
             </article>
 
-            <section className="mt-10">
-              <h2 className="text-xl font-black tracking-tight text-[#F5F5F5]">
+            <section className="mt-8">
+              <h2 className="text-lg font-black tracking-tight text-[#F5F5F5] sm:text-xl">
                 Comments ({commentCount})
               </h2>
 
-              <div className="mt-5 flex flex-col gap-3">
+              {actionError && (
+                <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-400">
+                  {actionError}
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-col gap-3">
                 {thread.length === 0 ? (
                   <p className="text-sm text-[#85858C]">
                     No comments yet. Start the conversation.
                   </p>
                 ) : (
-                  thread.map((reply) => (
+                  buildCommentTree(thread).map((reply) => (
                     <CommentRow
                       key={`discussion-${id}-reply-${reply.id}`}
                       comment={reply}
+                      replies={reply.children}
+                      currentUserId={currentUserId}
+                      onReply={handleNestedReply}
+                      onToggleLike={handleToggleCommentLike}
+                      onEdit={handleEditComment}
+                      onDelete={handleDeleteComment}
                     />
                   ))
                 )}
               </div>
 
-              <div className="mt-8 rounded-2xl border border-[#252529] bg-[#151518] p-5 sm:p-6">
-                <h3 className="text-lg font-bold text-[#F5F5F5]">
+              <div className="mt-6 rounded-2xl border border-[#252529] bg-[#151518] p-4 sm:p-5">
+                <h3 className="text-base font-bold text-[#F5F5F5]">
                   Join the discussion
                 </h3>
 
                 <textarea
                   value={replyText}
                   onChange={(event) => setReplyText(event.target.value)}
-                  rows={5}
-                  placeholder="Write your reply…"
-                  className="mt-4 w-full resize-none rounded-lg border border-[#252529] bg-[#080808] px-4 py-3 text-[#F5F5F5] outline-none transition placeholder:text-[#55555C] focus:border-[#FF3B78] focus:ring-2 focus:ring-[#FF3B78]/20"
+                  rows={3}
+                  placeholder="Write a comment…"
+                  className="mt-3 w-full resize-none rounded-lg border border-[#252529] bg-[#080808] px-3.5 py-2.5 text-sm text-[#F5F5F5] outline-none transition placeholder:text-[#55555C] focus:border-[#FF3B78] focus:ring-2 focus:ring-[#FF3B78]/20"
                 />
 
                 {actionError && (

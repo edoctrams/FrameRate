@@ -49,11 +49,25 @@ export async function GET(request) {
       reviewCounts.set(r.user_id, (reviewCounts.get(r.user_id) || 0) + 1);
     });
 
-    // Fetch collection counts per user (public activity)
-    const { data: collectionsData } = await supabase
+    // Fetch collection counts per user (public collections only)
+    let { data: collectionsData, error: colCountErr } = await supabase
       .from("collections")
       .select("creator_id")
+      .eq("is_public", true)
       .in("creator_id", userIds);
+
+    if (
+      colCountErr &&
+      (colCountErr.code === "42703" ||
+        colCountErr.code === "PGRST204" ||
+        String(colCountErr.message || "").includes("is_public"))
+    ) {
+      const fallback = await supabase
+        .from("collections")
+        .select("creator_id")
+        .in("creator_id", userIds);
+      collectionsData = fallback.data;
+    }
 
     const collectionCounts = new Map();
     (collectionsData || []).forEach((c) => {

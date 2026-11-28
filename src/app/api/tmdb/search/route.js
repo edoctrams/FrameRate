@@ -27,7 +27,8 @@ async function fetchWithRetry(endpoint, attempts = 3) {
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    const query = searchParams.get("query")?.trim() || "";
+    const query =
+      (searchParams.get("query") || searchParams.get("q"))?.trim() || "";
     const type = searchParams.get("type") || "all"; // all, movie, tv
     const genreId = searchParams.get("genre"); // e.g. "28"
     const year = searchParams.get("year")?.trim(); // e.g. "2024"
@@ -46,6 +47,8 @@ export async function GET(request) {
 
     let movieResults = [];
     let tvResults = [];
+    let movieFailed = false;
+    let tvFailed = false;
 
     if (type === "all" || type === "movie") {
       try {
@@ -57,6 +60,7 @@ export async function GET(request) {
           })
         );
       } catch (err) {
+        movieFailed = true;
         console.warn("Movie search failed:", err.message);
       }
     }
@@ -71,8 +75,21 @@ export async function GET(request) {
           })
         );
       } catch (err) {
+        tvFailed = true;
         console.warn("TV search failed:", err.message);
       }
+    }
+
+    const allRequestedFailed =
+      (type === "movie" && movieFailed) ||
+      (type === "tv" && tvFailed) ||
+      (type === "all" && movieFailed && tvFailed);
+
+    if (allRequestedFailed) {
+      return NextResponse.json(
+        { error: "Unable to search TMDB right now. Please try again." },
+        { status: 502 }
+      );
     }
 
     let results = [...movieResults, ...tvResults]

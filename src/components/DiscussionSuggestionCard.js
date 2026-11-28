@@ -95,7 +95,7 @@ export default function DiscussionSuggestionCard({
           onClick={() => onStartDiscussion(suggestion)}
           className="shrink-0 rounded-full bg-[#FF3B78] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#D92D67]"
         >
-          Start this discussion →
+          Start Discussion →
         </button>
       </div>
     </article>

@@ -27,17 +27,31 @@ export default function NewsSection({ title }) {
           { signal: controller.signal }
         );
 
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.error || "Failed to load news");
+        const rawText = await response.text();
+        let data = null;
+        if (rawText) {
+          try {
+            data = JSON.parse(rawText);
+          } catch {
+            data = null;
+          }
         }
 
-        setArticles(data.articles || []);
+        if (!response.ok) {
+          if (!controller.signal.aborted) {
+            setArticles([]);
+            setError(
+              data?.error || "Unable to retrieve movie news right now."
+            );
+          }
+          return;
+        }
+
+        setArticles(data?.articles || []);
       } catch (err) {
         if (err.name !== "AbortError") {
-          console.error("News loading error:", err);
-          setError(err.message);
+          setArticles([]);
+          setError("Unable to retrieve movie news right now.");
         }
       } finally {
         if (!controller.signal.aborted) {

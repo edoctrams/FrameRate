@@ -2,7 +2,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 import Navbar from "./navbar";
@@ -29,6 +30,7 @@ import {
 import {
   getSupabaseDiscussions,
   createSupabaseDiscussion,
+  toggleSupabaseInterest,
 } from "../lib/spacesSupabase";
 
 const PURE_SEEDS = {
@@ -71,13 +73,25 @@ function buildRows(type, items) {
 }
 
 export default function SpacesShell({ tabKey = "discussions" }) {
+  const router = useRouter();
   const tab = getTabByKey(tabKey);
   const copy = TAB_COPY[tab.key] || TAB_COPY.discussions;
   const isDiscussions = tab.type === "discussion";
 
+  const isDynamicFeed = isDiscussions || tab.type === "trailer";
+
   const [rows, setRows] = useState(() =>
-    buildRows(tab.type, PURE_SEEDS[tab.type] || [])
+    isDynamicFeed ? [] : buildRows(tab.type, PURE_SEEDS[tab.type] || [])
   );
+
+  const [discussionSubTab, setDiscussionSubTab] = useState("community");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [recSearchInput, setRecSearchInput] = useState("");
+  const [debouncedRecQuery, setDebouncedRecQuery] = useState("");
+  const [sortBy, setSortBy] = useState("trending");
+  const [visibleCount, setVisibleCount] = useState(12);
+  const [duplicateDiscussion, setDuplicateDiscussion] = useState(null);
 
   const [suggestions, setSuggestions] = useState([]);
   const suggestionsRequestId = useRef(0);
@@ -85,7 +99,7 @@ export default function SpacesShell({ tabKey = "discussions" }) {
   const [refreshingSuggestions, setRefreshingSuggestions] = useState(false);
   const [suggestionError, setSuggestionError] = useState("");
   const [suggestionNotice, setSuggestionNotice] = useState("");
-  const [loading, setLoading] = useState(isDiscussions);
+  const [loading, setLoading] = useState(isDynamicFeed);
   const [loadError, setLoadError] = useState("");
 
   const [showCreate, setShowCreate] = useState(false);
@@ -130,11 +144,19 @@ const loadRows = useCallback(async () => {
         cache: "no-store",
       });
 
-      const result = await response.json();
+      const rawText = await response.text();
+      let result = null;
+      if (rawText) {
+        try {
+          result = JSON.parse(rawText);
+        } catch {
+          result = null;
+        }
+      }
 
-      if (!response.ok || !result.success) {
+      if (!response.ok || !result?.success) {
         throw new Error(
-          result.error || "Unable to load trailers."
+          result?.error || "Unable to load trailers."
         );
       }
 
@@ -249,11 +271,19 @@ const loadRows = useCallback(async () => {
             cache: "no-store",
           });
 
-          const result = await response.json();
+          const rawText = await response.text();
+          let result = null;
+          if (rawText) {
+            try {
+              result = JSON.parse(rawText);
+            } catch {
+              result = null;
+            }
+          }
 
-          if (!response.ok) {
+          if (!response.ok || !result) {
             throw new Error(
-              result.error || "Unable to load trending suggestions."
+              result?.error || "Unable to load trending suggestions."
             );
           }
 
@@ -350,12 +380,118 @@ const loadRows = useCallback(async () => {
 
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchInput.trim().toLowerCase());
+      setVisibleCount(12);
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedRecQuery(recSearchInput.trim().toLowerCase());
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [recSearchInput]);
+
+  useEffect(() => {
     loadRows();
 
     if (isDiscussions) {
       loadSuggestions();
     }
   }, [loadRows, loadSuggestions, isDiscussions]);
+
+  const filteredSuggestions = useMemo(() => {
+    if (!debouncedRecQuery) return suggestions;
+
+    return suggestions.filter((suggestion) => {
+      const haystack = [
+        suggestion.title,
+        suggestion.content,
+        suggestion.movie,
+        suggestion.newsSource,
+        suggestion.mediaType === "tv" ? "TV series" : suggestion.mediaType,
+        suggestion.suggestionSource === "gnews" ? "news entertainment" : "tmdb trending",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      return haystack.includes(debouncedRecQuery);
+    });
+  }, [suggestions, debouncedRecQuery]);
+
+  const filteredDiscussionRows = useMemo(() => {
+    if (!isDiscussions) return rows;
+
+    const matching = debouncedQuery
+      ? rows.filter(({ item }) => {
+          const haystack = [
+            item.title,
+            item.content,
+            item.movie,
+            item.author,
+            item.authorUsername,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+
+          return haystack.includes(debouncedQuery);
+        })
+      : rows;
+
+    return [...matching].sort((a, b) => {
+      if (sortBy === "most-interested") {
+        if (b.interested !== a.interested) {
+          return b.interested - a.interested;
+        }
+        return (b.item.trendingScore || 0) - (a.item.trendingScore || 0);
+      }
+
+      if (sortBy === "newest") {
+        return (
+          new Date(b.item.createdAt || 0).getTime() -
+          new Date(a.item.createdAt || 0).getTime()
+        );
+      }
+
+      if (sortBy === "most-discussed") {
+        if (b.commentCount !== a.commentCount) {
+          return b.commentCount - a.commentCount;
+        }
+        return (b.item.trendingScore || 0) - (a.item.trendingScore || 0);
+      }
+
+      return (b.item.trendingScore || 0) - (a.item.trendingScore || 0);
+    });
+  }, [isDiscussions, rows, debouncedQuery, sortBy]);
+
+  const handleCardInterest = async (discussionId) => {
+    const user = await getCurrentUser();
+    if (!user) {
+      setShowGate(true);
+      return;
+    }
+
+    const { data, error } = await toggleSupabaseInterest(discussionId);
+    if (!error && data) {
+      setRows((prev) =>
+        prev.map((row) =>
+          Number(row.item.id) === Number(discussionId)
+            ? {
+                ...row,
+                interested: data.count,
+                item: { ...row.item, interested: data.count },
+              }
+            : row
+        )
+      );
+    }
+  };
 
   const openCreate = async (suggestion = null) => {
     const user = await getCurrentUser();
@@ -370,6 +506,7 @@ const loadRows = useCallback(async () => {
     setBody(suggestion?.content || "");
     setSelectedMovie("");
     setCreateError("");
+    setDuplicateDiscussion(null);
     setShowCreate(true);
   };
 
@@ -380,6 +517,7 @@ const loadRows = useCallback(async () => {
     setSelectedMovie("");
     setSelectedSuggestion(null);
     setCreateError("");
+    setDuplicateDiscussion(null);
   };
 
   const createDiscussion = async () => {
@@ -387,8 +525,9 @@ const loadRows = useCallback(async () => {
 
     setSaving(true);
     setCreateError("");
+    setDuplicateDiscussion(null);
 
-    const { data, error } = await createSupabaseDiscussion({
+    const { data, duplicate, error } = await createSupabaseDiscussion({
       title,
       content: body,
       tmdbId: selectedSuggestion?.tmdbId || null,
@@ -396,13 +535,17 @@ const loadRows = useCallback(async () => {
 
     if (error) {
       setCreateError(error.message || "Unable to create discussion.");
+      setDuplicateDiscussion(duplicate || null);
       setSaving(false);
       return;
     }
 
-    if (data) {
-      await loadRows();
+    if (data?.id) {
+      const createdId = data.id;
       closeCreate();
+      setSaving(false);
+      router.push(`/spaces/discussions/${createdId}`);
+      return;
     }
 
     setSaving(false);
@@ -471,77 +614,183 @@ const loadRows = useCallback(async () => {
             </div>
 
             {isDiscussions && (
-              <>
-                <div className="mt-10">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-  <h3 className="text-lg font-bold text-[#F5F5F5]">
-    Trending topics
-  </h3>
+              <div className="mt-8">
+                {/* Sub-tabs separating Community Discussions from Recommended Topics */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#252529] pb-4">
+                  <div className="inline-flex rounded-full border border-[#252529] bg-[#101012] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setDiscussionSubTab("community")}
+                      className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                        discussionSubTab === "community"
+                          ? "bg-[#FF3B78] text-[#F5F5F5]"
+                          : "text-[#85858C] hover:text-[#F5F5F5]"
+                      }`}
+                    >
+                      Community Discussions ({rows.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiscussionSubTab("recommended")}
+                      className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                        discussionSubTab === "recommended"
+                          ? "bg-[#FF3B78] text-[#F5F5F5]"
+                          : "text-[#85858C] hover:text-[#F5F5F5]"
+                      }`}
+                    >
+                      Recommended ({suggestions.length})
+                    </button>
+                  </div>
 
-  <button
-    type="button"
-    onClick={() => loadSuggestions({ refresh: true })}
-    disabled={suggestionsLoading || refreshingSuggestions}
-    className="rounded-full border border-[#252529] bg-[#101012] px-4 py-2 text-xs font-semibold text-[#85858C] transition hover:border-[#FF3B78]/50 hover:text-[#FF3B78] disabled:cursor-not-allowed disabled:opacity-50"
-  >
-    {refreshingSuggestions ? "Refreshing..." : "↻ Refresh suggestions"}
-  </button>
-</div>
-
-              {suggestionNotice && (
-  <div className="mt-4 rounded-xl border border-yellow-500/20 bg-yellow-500/5 px-4 py-3">
-    <p className="text-xs leading-5 text-yellow-400">
-      {suggestionNotice}
-
-    </p>
-  </div>
-)}
-
-                  {suggestionsLoading ? (
-  <p className="mt-4 text-sm text-[#85858C]">
-    Loading trending suggestions...
-  </p>
-) : suggestions.length === 0 ? (
-  <div className="mt-4">
-    <p className="text-sm text-[#85858C]">
-      {suggestionError || "No trending suggestions available right now."}
-    </p>
-
-    <button
-      type="button"
-      onClick={() => loadSuggestions({ refresh: true })}
-      className="mt-3 text-sm font-semibold text-[#FF3B78]"
-    >
-      Try again
-    </button>
-  </div>
-) : (
-                    <div className="mt-5 grid grid-cols-1 gap-5">
-                      {suggestions.map((suggestion) => (
-                        <DiscussionSuggestionCard
-                          key={suggestion.id}
-                          suggestion={suggestion}
-                          onStartDiscussion={openCreate}
-                        />
-                      ))}
-                    </div>
+                  {discussionSubTab === "recommended" && (
+                    <button
+                      type="button"
+                      onClick={() => loadSuggestions({ refresh: true })}
+                      disabled={suggestionsLoading || refreshingSuggestions}
+                      className="rounded-full border border-[#252529] bg-[#101012] px-4 py-1.5 text-xs font-semibold text-[#85858C] transition hover:border-[#FF3B78]/50 hover:text-[#FF3B78] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {refreshingSuggestions ? "Refreshing..." : "↻ Refresh recommendations"}
+                    </button>
                   )}
                 </div>
 
-                <div className="mt-12 border-t border-[#252529] pt-8">
-                  <h3 className="text-lg font-bold text-[#F5F5F5]">
-                    Community discussions
-                  </h3>
-                  <p className="mt-2 text-sm text-[#85858C]">
-                    Conversations started by Frame Rate members.
-                  </p>
-                </div>
-              </>
+                {discussionSubTab === "recommended" && (
+                  <div className="mt-6">
+                    <div className="relative">
+                      <input
+                        type="search"
+                        value={recSearchInput}
+                        onChange={(event) => setRecSearchInput(event.target.value)}
+                        placeholder="Search recommended topics by title, movie/show or subject…"
+                        className="w-full rounded-full border border-[#252529] bg-[#101012] py-2.5 pl-4 pr-10 text-sm text-[#F5F5F5] outline-none transition placeholder:text-[#55555C] focus:border-[#FF3B78]"
+                      />
+                      {recSearchInput && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecSearchInput("");
+                            setDebouncedRecQuery("");
+                          }}
+                          aria-label="Clear recommended search"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#85858C] transition hover:text-[#FF3B78]"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+
+                    {suggestionNotice && (
+                      <div className="mt-4 rounded-xl border border-yellow-500/20 bg-yellow-500/5 px-4 py-3">
+                        <p className="text-xs leading-5 text-yellow-400">
+                          {suggestionNotice}
+                        </p>
+                      </div>
+                    )}
+
+                    {suggestionsLoading ? (
+                      <p className="mt-6 text-sm text-[#85858C]">
+                        Loading recommended topics...
+                      </p>
+                    ) : filteredSuggestions.length === 0 ? (
+                      <div className="mt-6 rounded-2xl border border-[#252529] bg-[#151518] p-8 text-center">
+                        <p className="text-base font-semibold text-[#F5F5F5]">
+                          {debouncedRecQuery
+                            ? "No matching recommended topics found."
+                            : suggestionError || "No recommended topics available right now."}
+                        </p>
+                        {debouncedRecQuery ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRecSearchInput("");
+                              setDebouncedRecQuery("");
+                            }}
+                            className="mt-3 rounded-full border border-[#FF3B78]/40 bg-[#FF3B78]/10 px-4 py-1.5 text-xs font-semibold text-[#FF3B78]"
+                          >
+                            Clear search
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => loadSuggestions({ refresh: true })}
+                            className="mt-3 text-sm font-semibold text-[#FF3B78]"
+                          >
+                            Try again
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
+                        {filteredSuggestions.map((suggestion) => (
+                          <DiscussionSuggestionCard
+                            key={suggestion.id}
+                            suggestion={suggestion}
+                            onStartDiscussion={openCreate}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {discussionSubTab === "community" && (
+                  <div className="mt-6">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="relative flex-1">
+                        <input
+                          type="search"
+                          value={searchInput}
+                          onChange={(event) => setSearchInput(event.target.value)}
+                          placeholder="Search by title, topic, movie or author…"
+                          className="w-full rounded-full border border-[#252529] bg-[#101012] py-2.5 pl-4 pr-10 text-sm text-[#F5F5F5] outline-none transition placeholder:text-[#55555C] focus:border-[#FF3B78]"
+                        />
+                        {searchInput && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchInput("");
+                              setDebouncedQuery("");
+                            }}
+                            aria-label="Clear search"
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#85858C] transition hover:text-[#FF3B78]"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { key: "trending", label: "Trending" },
+                          { key: "most-interested", label: "Most Interested" },
+                          { key: "newest", label: "Newest" },
+                          { key: "most-discussed", label: "Most Discussed" },
+                        ].map((option) => (
+                          <button
+                            key={option.key}
+                            type="button"
+                            onClick={() => setSortBy(option.key)}
+                            className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                              sortBy === option.key
+                                ? "border-[#FF3B78] bg-[#FF3B78]/15 text-[#FF3B78]"
+                                : "border-[#252529] bg-[#101012] text-[#85858C] hover:border-[#FF3B78]/40 hover:text-[#F5F5F5]"
+                            }`}
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
-            {loading ? (
+            {(!isDiscussions || discussionSubTab === "community") && (
+              <>
+                {loading ? (
               <p className="mt-8 text-sm text-[#85858C]">
-                Loading discussions...
+                Loading {copy.heading.toLowerCase()}...
               </p>
             ) : loadError ? (
               <div className="mt-8 rounded-2xl border border-red-500/30 bg-red-500/5 p-6">
@@ -554,40 +803,85 @@ const loadRows = useCallback(async () => {
                   Try again
                 </button>
               </div>
-            ) : rows.length === 0 ? (
+            ) : (isDiscussions ? filteredDiscussionRows : rows).length === 0 ? (
               <div className="mt-8 rounded-2xl border border-[#252529] bg-[#151518] p-10 text-center">
                 <p className="text-lg font-semibold text-[#F5F5F5]">
-                  Nothing here yet.
+                  {isDiscussions && debouncedQuery
+                    ? "No matching discussions found."
+                    : "Nothing here yet."}
                 </p>
 
                 <p className="mt-2 text-sm text-[#85858C]">
-                  {isDiscussions
-                    ? "Start a discussion from one of the trending topics above."
-                    : "New content is on the way."}
+                  {isDiscussions && debouncedQuery
+                    ? "Try a different keyword or clear your search."
+                    : isDiscussions
+                      ? "Start a discussion from one of the trending topics above."
+                      : "New content is on the way."}
                 </p>
-              </div>
-            ) : (
-              <div className="mt-8 grid grid-cols-1 gap-5">
-                {rows.map(({ item, commentCount, interested }, index) =>
-                  isDiscussions ? (
-                    <DiscussionCard
-                      key={`discussion-${item.id}`}
-                      discussion={item}
-                      commentCount={commentCount}
-                      interested={interested}
-                    />
-                  ) : (
-                    <SpacesContentCard
-                      key={`${tab.type}-${item.id}`}
-                      item={item}
-                      type={tab.type}
-                      index={index}
-                      commentCount={commentCount}
-                      interested={interested}
-                    />
-                  )
+
+                {isDiscussions && debouncedQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchInput("");
+                      setDebouncedQuery("");
+                    }}
+                    className="mt-4 rounded-full border border-[#FF3B78]/40 bg-[#FF3B78]/10 px-4 py-2 text-xs font-semibold text-[#FF3B78] transition hover:border-[#FF3B78]"
+                  >
+                    Clear search
+                  </button>
                 )}
               </div>
+            ) : (
+              <>
+                <div
+                  className={
+                    isDiscussions
+                      ? "mt-6 grid grid-cols-1 gap-4 md:grid-cols-2"
+                      : tab.type === "trailer"
+                        ? "mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
+                        : "mt-8 grid grid-cols-1 gap-5"
+                  }
+                >
+                  {(isDiscussions
+                    ? filteredDiscussionRows.slice(0, visibleCount)
+                    : rows
+                  ).map(({ item, commentCount, interested }, index) =>
+                    isDiscussions ? (
+                      <DiscussionCard
+                        key={`discussion-${item.id}`}
+                        discussion={item}
+                        commentCount={commentCount}
+                        interested={interested}
+                        onToggleInterest={handleCardInterest}
+                      />
+                    ) : (
+                      <SpacesContentCard
+                        key={`${tab.type}-${item.id}`}
+                        item={item}
+                        type={tab.type}
+                        index={index}
+                        commentCount={commentCount}
+                        interested={interested}
+                      />
+                    )
+                  )}
+                </div>
+
+                {isDiscussions && filteredDiscussionRows.length > visibleCount && (
+                  <div className="mt-6 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((prev) => prev + 12)}
+                      className="rounded-full border border-[#252529] bg-[#151518] px-6 py-2.5 text-xs font-semibold text-[#F5F5F5] transition hover:border-[#FF3B78]/50 hover:text-[#FF3B78]"
+                    >
+                      Load more discussions ({filteredDiscussionRows.length - visibleCount} remaining)
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+              </>
             )}
           </div>
 
@@ -684,7 +978,18 @@ const loadRows = useCallback(async () => {
             )}
 
             {createError && (
-              <p className="mt-4 text-sm text-red-400">{createError}</p>
+              <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+                <p>{createError}</p>
+                {duplicateDiscussion?.id && (
+                  <Link
+                    href={`/spaces/discussions/${duplicateDiscussion.id}`}
+                    onClick={closeCreate}
+                    className="mt-2 inline-block text-xs font-semibold text-[#FF3B78] underline underline-offset-4 hover:text-white"
+                  >
+                    Join the existing conversation →
+                  </Link>
+                )}
+              </div>
             )}
 
             <div className="mt-7 flex justify-end gap-3">
