@@ -14,17 +14,15 @@ import SpacesContentCard from "./SpacesContentCard";
 import SignInGate from "./SignInGate";
 
 import { movies } from "../data/movies";
-import { seededTrailers, seededNews } from "../data/trailers-news";
+import { seededTrailers } from "../data/trailers-news";
 import { getCurrentUser } from "../lib/auth";
 
 import {
   SPACES_TABS,
   getTabByKey,
-  getItemsByType,
   getCommentCount,
   getInterestedCount,
   getSeedComments,
-  formatPostedAt,
 } from "../lib/spaces";
 
 import {
@@ -35,7 +33,6 @@ import {
 
 const PURE_SEEDS = {
   trailer: seededTrailers,
-  news: seededNews,
 };
 
 const TAB_COPY = {
@@ -78,10 +75,12 @@ export default function SpacesShell({ tabKey = "discussions" }) {
   const copy = TAB_COPY[tab.key] || TAB_COPY.discussions;
   const isDiscussions = tab.type === "discussion";
 
-  const isDynamicFeed = isDiscussions || tab.type === "trailer";
+  const isDynamicFeed = isDiscussions || tab.type === "trailer" || tab.type === "news";
 
   const [rows, setRows] = useState(() =>
-    isDynamicFeed ? [] : buildRows(tab.type, PURE_SEEDS[tab.type] || [])
+    isDynamicFeed
+      ? []
+      : buildRows(tab.type, PURE_SEEDS[tab.type] || [])
   );
 
   const [discussionSubTab, setDiscussionSubTab] = useState("community");
@@ -112,7 +111,7 @@ export default function SpacesShell({ tabKey = "discussions" }) {
   const [saving, setSaving] = useState(false);
   const [createError, setCreateError] = useState("");
 
-  
+
 const loadRows = useCallback(async () => {
   // 1. Existing Discussions loading — unchanged.
   if (isDiscussions) {
@@ -133,7 +132,7 @@ const loadRows = useCallback(async () => {
   }
 
   // 2. New dynamic Trailers loading.
-  
+
   // 2. Dynamic Trailers loading with persistent Supabase engagement.
   if (tab.type === "trailer") {
     setLoading(true);
@@ -229,18 +228,61 @@ const loadRows = useCallback(async () => {
   }
 
 
-  // 3. Existing News loading — unchanged.
-  setRows(
-    buildRows(tab.type, getItemsByType(tab.type)).map((row) => ({
-      ...row,
-      commentCount: getCommentCount(tab.type, row.item.id),
-      interested: getInterestedCount(tab.type, row.item.id),
-    }))
-  );
+
+
+// 3. Dynamic GNews loading for the common Spaces News feed.
+if (tab.type === "news") {
+  setLoading(true);
+  setLoadError("");
+
+  try {
+    const response = await fetch("/api/spaces/news?limit=10", {
+      cache: "no-store",
+    });
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result.error || "Unable to load entertainment news."
+      );
+    }
+
+    const articles = Array.isArray(result.articles)
+      ? result.articles
+      : [];
+
+    const newsRows = articles.map((article) => ({
+      item: article,
+      commentCount: 0,
+      interested: 0,
+    }));
+
+    setRows(newsRows);
+  } catch (error) {
+    console.error("GNews Spaces loading error:", error);
+
+    setLoadError(
+      error.message || "Unable to load entertainment news."
+    );
+
+    setRows([]);
+  } finally {
+    setLoading(false);
+  }
+
+  return;
+}
+
+// Fallback for any other non-discussion content type.
+setRows(
+  buildRows(tab.type, PURE_SEEDS[tab.type] || [])
+);
+
 }, [isDiscussions, tab.type]);
 
 
-  
+
 
   // Load TMDB and GNews discussion suggestions with automatic retries.
   const loadSuggestions = useCallback(async ({ refresh = false } = {}) => {

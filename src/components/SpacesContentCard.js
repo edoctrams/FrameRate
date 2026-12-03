@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -26,14 +27,26 @@ export default function SpacesContentCard({
 
   const tab = getTabByType(type);
   const href = `${tab.href}/${item.id}`;
+
   const isTrailer = type === "trailer";
 
+  // GNews articles open their original publisher URL.
+  const isExternalNews =
+    type === "news" && Boolean(item.sourceUrl);
+
+  // External GNews articles use normal anchors.
+  // Existing Frame Rate content continues using Next.js Link.
+  const CardLink = isExternalNews ? "a" : Link;
+
   const title = isTrailer ? item.title : item.headline;
+
   const comments = Number(commentCount ?? item.comments ?? 0);
   const votes = Number(interested ?? item.interested ?? 0);
 
   const releaseInfo = isTrailer
-    ? item.releaseDate || item.release || item.publishedAt?.slice(0, 10)
+    ? item.releaseDate ||
+      item.release ||
+      item.publishedAt?.slice(0, 10)
     : item.date;
 
   const metadata = isTrailer
@@ -46,17 +59,26 @@ export default function SpacesContentCard({
 
   const showFallback = !artwork || imgError;
 
+  // --------------------------------------------------
+  // TRAILER CARD — Preserve teammate's latest design.
+  // --------------------------------------------------
+
   if (isTrailer) {
     const movieTitle = item.movie || title;
+
     const rankScore =
-      typeof item.rankingScore === "number" && item.rankingScore > 0
+      typeof item.rankingScore === "number" &&
+      item.rankingScore > 0
         ? item.rankingScore.toFixed(2)
         : null;
 
     return (
       <article className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[#252529] bg-[#151518] transition duration-300 hover:border-[#FF3B78]/50 hover:shadow-[0_20px_45px_rgba(0,0,0,0.35)]">
+
+        {/* Trailer poster and movie details */}
         <Link href={href} className="block">
           <div className="relative aspect-[2/3] w-full overflow-hidden border-b border-[#252529] bg-[#101012]">
+
             {artwork && !imgError && (
               <img
                 src={artwork}
@@ -70,11 +92,14 @@ export default function SpacesContentCard({
             {showFallback && (
               <div
                 className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center"
-                style={{ background: gradients[index % gradients.length] }}
+                style={{
+                  background: gradients[index % gradients.length],
+                }}
               >
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#2e2e34] bg-[#101012]/90 text-lg font-black text-[#FF3B78]">
                   ▶
                 </div>
+
                 <p className="mt-3 line-clamp-2 text-sm font-bold text-[#F5F5F5]">
                   {movieTitle}
                 </p>
@@ -99,11 +124,13 @@ export default function SpacesContentCard({
           </div>
         </Link>
 
+        {/* Trailer information */}
         <div className="flex flex-1 flex-col p-4">
           <Link href={href} className="block">
             <h2 className="line-clamp-1 text-base font-black tracking-tight text-[#F5F5F5] transition-colors duration-200 group-hover:text-[#FF3B78]">
               {movieTitle}
             </h2>
+
             <p className="mt-1 line-clamp-1 text-xs font-semibold text-[#B52F67]">
               {metadata} · {title}
             </p>
@@ -116,16 +143,19 @@ export default function SpacesContentCard({
           <div className="mt-auto pt-4">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#252529] pt-3 text-[11px] text-[#85858C]">
               {releaseInfo && <span>{releaseInfo}</span>}
+
               <span className="flex items-center gap-1 font-semibold text-[#FF3B78]">
                 <span aria-hidden>▲</span>
                 {formatCount(votes)}
               </span>
+
               <span className="flex items-center gap-1">
                 <span aria-hidden>◆</span>
                 {comments}
               </span>
             </div>
 
+            {/* Existing YouTube trailer player */}
             {item.videoKey ? (
               <div className="mt-3">
                 <TrailerPlayer
@@ -143,27 +173,40 @@ export default function SpacesContentCard({
     );
   }
 
+  // --------------------------------------------------
+  // NEWS CARD — GNews integration.
+  // --------------------------------------------------
+
   return (
     <div className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[#252529] bg-[#151518] transition duration-300 hover:border-[#FF3B78]/50 hover:shadow-[0_20px_45px_rgba(0,0,0,0.35)]">
-      <Link href={href} className="flex flex-1 flex-col p-6">
+
+      <CardLink
+        href={isExternalNews ? item.sourceUrl : href}
+        target={isExternalNews ? "_blank" : undefined}
+        rel={isExternalNews ? "noopener noreferrer" : undefined}
+        className="flex flex-1 flex-col p-6"
+      >
         <div className="flex gap-5">
           <span
             className="relative flex h-24 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#252529] bg-[#101012]"
             style={{
-              background: artwork
-                ? undefined
-                : gradients[index % gradients.length],
+              background: showFallback
+                ? gradients[index % gradients.length]
+                : undefined,
             }}
           >
-            {artwork ? (
+            {artwork && !imgError ? (
               <img
                 src={artwork}
-                alt={`${item.movie || title} poster`}
+                alt={`${title} news thumbnail`}
                 className="absolute inset-0 h-full w-full object-cover"
                 loading="lazy"
+                onError={() => setImgError(true)}
               />
             ) : (
-              <span className="text-sm font-black text-[#F5F5F5]/75">N</span>
+              <span className="text-sm font-black text-[#F5F5F5]/75">
+                N
+              </span>
             )}
           </span>
 
@@ -222,10 +265,10 @@ export default function SpacesContentCard({
           </div>
 
           <span className="text-sm font-semibold text-[#B52F67] opacity-0 transition-all duration-300 group-hover:translate-x-0.5 group-hover:opacity-100">
-            Open →
+            {isExternalNews ? "Read Article ↗" : "Open →"}
           </span>
         </div>
-      </Link>
+      </CardLink>
     </div>
   );
 }
